@@ -838,7 +838,6 @@ async def test_the_root_shows_what_the_forwarder_holds(chain: LocalChain, served
         await taken_paying(chain, served, http, user)
         await served.land()
         root = (await http.get("/", headers={"Accept": "application/json"})).json()
-        browsed = (await http.get("/", headers={"Accept": "text/html"})).text
 
     (entry,) = root["chains"]
     status = entry["accountsStatus"]
@@ -853,7 +852,6 @@ async def test_the_root_shows_what_the_forwarder_holds(chain: LocalChain, served
     amounts = {h["symbol"]: int(h["amount"], 16) for h in status["forwarderTokens"]}
     assert amounts["USDC"] == await held(USDC.address) > 0
     assert amounts["USDT"] == await held(USDT.address) == 7
-    assert "<td>forwarder</td>" in browsed
 
 
 async def test_a_sponsorship_costs_no_more_than_a_transaction_may(

@@ -14,10 +14,12 @@ from eth_typing import ChecksumAddress
 from eth_utils.address import to_checksum_address
 
 from bruno.eip3009 import TransferAuthorization
-from bruno.server.facilitator import WAIT_BLOCKS
+from bruno.server.facilitator import WAIT_BLOCKS, page, route_of
+from bruno.server.front import chain_path
+from bruno.server.wire import FacilitatorInfo, TokenTerms
 from bruno.tests import smartwallet
 from bruno.tests.calibur import fresh_client
-from bruno.tests.interface import landing
+from bruno.tests.interface import landing, origin
 from bruno.tests.localchain import USDC, USDC_DOMAIN, USDT, LocalChain
 from bruno.tests.served import Served
 from bruno.tests.transfers import (
@@ -228,6 +230,9 @@ async def test_a_payment_that_wouldnt_settle_is_refused_for_why(
         ("{merchant}/tokens={usdc}/tokens={usdc}/verify", "tokens"),
         ("{merchant}/fee=1/verify", "fee"),
         ("{merchant}/elsewhere", "elsewhere"),
+        ("{merchant}/tokens=NOPE/verify", "tokens"),
+        ("{merchant}/tokens=USDC@ethereum/verify", "tokens"),
+        ("{merchant}/max-fee=USDC:0.0000001/verify", "max-fee"),
     ],
 )
 async def test_a_url_that_names_no_facilitator_is_refused(
@@ -235,7 +240,9 @@ async def test_a_url_that_names_no_facilitator_is_refused(
 ) -> None:
     """A facilitator URL whose path isn't one is invalid params, naming the part at fault: a
     payout address that isn't an address, a term that isn't what it's to be or is given
-    twice, a term unknown, an endpoint unknown."""
+    twice, a term unknown, an endpoint unknown; and what's only known once the chains are: a
+    symbol that's no token's, a chain the relay doesn't serve, a cap with more decimal places
+    than the token has."""
     merchant = fresh_client("a merchant with a wrong URL").address
     async with served.interface() as http:
         refused = await http.post(
@@ -363,3 +370,76 @@ async def test_a_smart_wallet_not_deployed_yet_isnt_served(
     assert settled.json()["errorReason"] == reason, settled.text
     assert await chain.code(wallet) == "0x"
     assert await chain.balance_of(USDC, wallet) == PRICE
+
+
+async def test_terms_name_a_token_by_its_symbol_and_cap_the_fee_in_whole_tokens(
+    chain: LocalChain, served: Served
+) -> None:
+    """A URL's terms may name a token by its symbol, in any case, and cap the fee in whole
+    tokens, written with a decimal point: a millionth of a USDC refuses a payment as a cap of
+    one base unit does, and 1000.0 is a thousand USDC where 1000 would be a thousand base
+    units. A token named with a chain is meant on that chain alone, and its cap
+    there is used before one that names no chain, whichever is the lower. GET answers the
+    tokens the URL takes on the chain, each cap in base units."""
+    merchant = fresh_client("a merchant naming tokens by symbol").address
+    buyer = fresh_client("a buyer under terms by symbol")
+    await chain.mint(USDC, buyer.address, PRICE)
+    base = f"/x402/facilitator/{merchant}"
+    here = chain_path(served.chain_id)
+    async with served.interface() as http:
+        receipt = await pay_to(http, served, merchant)
+        body = asked(served, receipt, await paying(served, buyer, receipt))
+
+        async def verified(terms: str) -> dict[str, Any]:
+            answer: dict[str, Any] = (await http.post(f"{base}/{terms}/verify", json=body)).json()
+            return answer
+
+        tiny = await verified("tokens=usdc/max-fee=USDC:0.000001")
+        chains_own = await verified(f"max-fee=USDC:1000.0,USDC@{here}:0.000001")
+        chains_own_higher = await verified(f"max-fee=USDC:1,usdc@{served.chain_id}:1000.0")
+        another = await verified("tokens=USDT")
+        told = (await http.get(f"{base}/max-fee=USDC:1,usdc@{served.chain_id}:1000.0/")).json()
+
+    assert tiny["invalidReason"] == "bruno_fee_over_max", tiny
+    assert chains_own["invalidReason"] == "bruno_fee_over_max", chains_own
+    assert chains_own_higher["isValid"] is True, chains_own_higher
+    assert another["invalidReason"] == "bruno_asset_not_accepted", another
+    assert told["tokens"] == {
+        network(served): [
+            {"token": USDC.address, "symbol": "USDC", "decimals": 6, "maxFee": str(1000 * 10**6)}
+        ]
+    }
+
+
+async def test_a_browser_is_answered_a_payout_addresss_page(served: Served) -> None:
+    """GET of a facilitator URL by a browser is answered a page: the address its buyers pay
+    on the chain, the URL with its terms written one way (an address checksummed), and the
+    tokens it takes there, a cap in whole tokens and in base units. It's the same page from
+    both relays, and anything else asking is answered JSON."""
+    merchant = fresh_client("a merchant reading its facilitator's page").address
+    terms = ["tokens=usdc", f"max-fee={USDC.address.lower()}:0.25"]
+    path = f"/x402/facilitator/{merchant}/{'/'.join(terms)}/"
+    async with served.interface() as http:
+        receipt = await pay_to(http, served, merchant)
+        browsed = await http.get(path, headers={"accept": "text/html"})
+        plain = await http.get(path)
+
+    assert browsed.status_code == 200, browsed.text
+    assert browsed.headers["content-type"].startswith("text/html")
+    at = origin(served)
+    written = f"tokens=usdc/max-fee={USDC.address}:0.25"
+    assert f"<pre>{at}/x402/facilitator/{merchant}/{written}/</pre>" in browsed.text
+    assert f"<code>{network(served)}</code></td><td><code>{receipt}</code>" in browsed.text
+    assert "<td>0.25 USDC (<code>250000</code> in its smallest unit)</td>" in browsed.text
+    taken = TokenTerms(USDC.address, "USDC", 6, "250000")
+    told = FacilitatorInfo(merchant, {network(served): receipt}, {network(served): (taken,)})
+    assert browsed.text == page(at, route_of([merchant, *terms]), told)
+    assert plain.json() == {
+        "payout": merchant,
+        "payTo": {network(served): receipt},
+        "tokens": {
+            network(served): [
+                {"token": USDC.address, "symbol": "USDC", "decimals": 6, "maxFee": "250000"}
+            ]
+        },
+    }

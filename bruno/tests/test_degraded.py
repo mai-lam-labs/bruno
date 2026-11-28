@@ -136,6 +136,36 @@ async def test_a_token_that_cant_be_measured_is_suspended(
     assert any(USDT.address in p and "suspended" in p for p in listed), listed
 
 
+async def test_a_token_whose_decimals_arent_the_configured_is_suspended(
+    chain: LocalChain, served: Served
+) -> None:
+    """USDT answering 8 to decimals() where the configuration states 6: it's suspended, the
+    root saying both figures, and USDC is still quoted. A token's amounts mean what the
+    configuration says, and a configuration the chain contradicts isn't used."""
+
+    def eight(params: object, result: object) -> object:
+        asked = str(params).lower()
+        if USDT.address.lower() in asked and "313ce567" in asked:
+            return "0x" + (8).to_bytes(32).hex()
+        return result
+
+    served.faults.garbled["eth_call"] = eight
+    async with served.interface() as http:
+        suspended = await quoting(
+            http, chain_path(served.chain_id), USDT.address, call_data_length=CALL_BYTES
+        )
+        still = await quoting(
+            http, chain_path(served.chain_id), USDC.address, call_data_length=CALL_BYTES
+        )
+        listed = await problems(http)
+
+    assert suspended.status_code == 422, suspended.text
+    assert suspended.json()["error"]["data"] == {"category": "retry", "reason": "suspended"}
+    assert still.status_code == 200, still.text
+    why = "its decimals() is 8, not the 6 configured"
+    assert any(USDT.address in p and why in p for p in listed), listed
+
+
 @pytest.mark.parametrize("served", [Setup(measure_seconds=1)], indirect=True, ids=str)
 async def test_measurements_are_taken_again_once_stale(chain: LocalChain, served: Served) -> None:
     """Measured, then the deployer gone: once the measurements are stale, the chain is found

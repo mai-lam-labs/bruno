@@ -30,6 +30,7 @@ nav = [
     ] },
     { "Integrations" = [
       { "TypeScript client" = "using/typescript.md" },
+      { "Your own x402 facilitator" = "using/x402-facilitator.md" },
       { "ERC-4337 accounts" = [
         { "ERC-4337 accounts" = "using/user-operations/index.md" },
         { "viem, paying in ETH" = "using/user-operations/viem-eth.md" },

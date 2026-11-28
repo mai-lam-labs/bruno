@@ -7,6 +7,7 @@ their URLs go in a local configuration merged over the default (`merged`), never
     python -m bruno.config DEFAULT [LOCAL] > MERGED
 """
 
+import re
 import sys
 from dataclasses import dataclass
 from enum import StrEnum
@@ -102,21 +103,58 @@ class Eip712Domain:
 
 
 @dataclass(frozen=True, slots=True)
+class Denomination:
+    """A token's decimals and symbol: how its amounts are written, and what it's called."""
+
+    decimals: int
+    symbol: str
+
+
+# ETH's, which a configuration doesn't state
+ETH = Denomination(18, "ETH")
+# a symbol: no space, and none of what separates the parts of a facilitator URL's terms
+SYMBOL = whole(r"[^\s,:@/=]{1,32}")
+# the most decimals an amount in a uint256 has room for
+_MOST_DECIMALS = 77
+
+
+@dataclass(frozen=True, slots=True)
 class TokenConfig:
     """An asset accepted in payment, its margin, and the pools from it to WETH: a token's
-    address, or ERC-7528's for ETH, which has no pools. A token with `eip3009` is accepted
-    over x402 too, paid by a signed transferWithAuthorization."""
+    address, or ERC-7528's for ETH, which has no pools. A token states its `symbol` and
+    `decimals`, which the relay doesn't ask the chain for (it checks the decimals against the
+    token's own when it measures the chain); ETH's are fixed, and it states neither. A token
+    with `eip3009` is accepted over x402 too, paid by a signed transferWithAuthorization."""
 
     address: Address
     price: tuple[Hop, ...] = ()
     margin_multiplier: DecimalText = "1"
     eip3009: Eip712Domain | None = None
+    symbol: str | None = None
+    decimals: int | None = None
 
     def __post_init__(self) -> None:
         _checksum(self, "address")
         _at_least_one(self.margin_multiplier)
-        if self.eip3009 is not None and self.address == NATIVE_ASSET:
-            raise ValueError("ETH has no EIP-3009 transfer: eip3009 is a token's")
+        if self.address == NATIVE_ASSET:
+            if self.eip3009 is not None:
+                raise ValueError("ETH has no EIP-3009 transfer: eip3009 is a token's")
+            if self.symbol is not None or self.decimals is not None:
+                raise ValueError("ETH's symbol and decimals are fixed: it states neither")
+            return
+        if self.symbol is None or self.decimals is None:
+            raise ValueError(f"{self.address} states its symbol and its decimals")
+        if not re.fullmatch(SYMBOL, self.symbol) or self.symbol.lower().startswith("0x"):
+            raise ValueError(f"{self.symbol!r} isn't a symbol")
+        if not 0 <= self.decimals <= _MOST_DECIMALS:
+            raise ValueError(f"decimals are 0 to {_MOST_DECIMALS}, not {self.decimals}")
+
+    @property
+    def denomination(self) -> Denomination:
+        """Its decimals and symbol: as stated, or ETH's."""
+        if self.symbol is None or self.decimals is None:
+            return ETH
+        return Denomination(self.decimals, self.symbol)
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +295,11 @@ class ChainConfig:
             elif not token.price and token.address != self.weth:
                 why = f"no pools to price {token.address} by"
                 raise ConfigError(Misconfiguration.INVALID, f"tokens[{i}].price", why)
+        symbols = [t.denomination.symbol.lower() for t in self.tokens]
+        for i, symbol in enumerate(symbols):
+            if symbol in symbols[:i]:
+                why = f"{self.tokens[i].denomination.symbol} names another of the chain's tokens"
+                raise ConfigError(Misconfiguration.INVALID, f"tokens[{i}].symbol", why)
         if self.min_fee is not None and self.min_fee.token not in {t.address for t in self.tokens}:
             why = f"{self.min_fee.token} isn't one of the chain's tokens"
             raise ConfigError(Misconfiguration.INVALID, "min_fee.token", why)

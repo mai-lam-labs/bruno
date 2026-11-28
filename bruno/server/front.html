@@ -4,31 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$title</title>
+<link rel="icon" type="image/png" href="$icon">
 <style>
-body { font: 16px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
-code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
-pre { background: #f4f4f4; padding: 0.75rem; overflow-x: auto; }
-th, td { padding: 0.25rem 1rem 0.25rem 0; text-align: left; }
-th.n, td.n { text-align: right; }
-figure { margin: 1rem 0; }
-</style>
+$style</style>
 </head>
 <body>
+<header>
+<img src="$logo" alt="Bruno">
+<div>
 <h1>$title</h1>
-<p>$description. Send a call, or several to make in order: the relay sends them and pays their gas, and is paid
+<p>$description</p>
+</div>
+</header>
+<p>Send a call, or several to make in order: the relay sends them and pays their gas, and is paid
 back as they run, in ETH or a token. Calls that don't pay are never included.</p>
 <h2>Chains</h2>
-<table>
-<tr><th>Network</th><th>Chain ID</th><th>JSON-RPC (POST)</th><th>REST</th><th>x402 (POST)</th><th>Status</th></tr>
 $chains
-</table>
 <h2>Try it</h2>
 <pre>curl $example/v1/config
 
 curl $example -H 'content-type: application/json' \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "postpaid_config", "params": []}'</pre>
+<h2>Accept x402 payments</h2>
+<p>Bruno is an x402 facilitator on each chain with an x402 endpoint above. There's nothing to sign
+up for and no ETH to hold: your facilitator URL is made from the address you want paid, and
+Bruno's fee comes out of each payment as it settles.</p>
+<pre>$origin/x402/facilitator/&lt;the address you want paid&gt;/</pre>
+<form id="facilitator">
+<input name="payout" aria-label="The address you want paid" placeholder="0x… the address you want paid" pattern="0x[0-9a-fA-F]{40}" required>
+<button>Open its page</button>
+</form>
+<p>Its page has the address your buyers pay on each chain and how to set it up.
+<a href="$guide">Accepting x402 payments</a> explains the rest: the fee, the limits you can put
+in the URL, and what each refusal means.</p>
 <h2>Donate</h2>
-<p>To the relay's payee, in ETH or a token:</p>
 $figures
 <h2>Reference</h2>
 <ul>
@@ -38,7 +47,122 @@ $figures
 <li><a href="$openapi">OpenAPI</a>: the REST operations</li>
 <li><a href="$source">Source</a>, this version's, under the AGPL (the <a href="$repository">repository</a>)</li>
 </ul>
-<p>Version $version.</p>
-$status
+<details id="status">
+<summary>Accounts and treasury</summary>
+<div><p class="quiet">Loading…</p></div>
+</details>
+<footer>Version $version. Bruno is a <a href="https://mailam.app">Mai Làm Labs</a> project.</footer>
+<script>
+// the relay's accounts and its treasury's last run, as tables: read from the root's JSON only
+// when the section is opened, and again each time it is
+function escapeHtml(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+// a hex quantity of a token with so many decimals, as a decimal of exactly 6 places, cut
+function decimalOf(quantity, decimals) {
+  var units = BigInt(quantity), scale = 10n ** BigInt(decimals);
+  var fraction = (units % scale).toString().padStart(decimals, "0").slice(0, 6).padEnd(6, "0");
+  return (units / scale) + "." + fraction;
+}
+function numeric(text) {
+  return '<td class="n">' + (text === "" ? "" : "<code>" + text + "</code>") + "</td>";
+}
+function linked(chain, address, shown) {
+  if (!chain.explorer) return shown;
+  return '<a href="' + escapeHtml(chain.explorer) + "/address/" + escapeHtml(address) + '">' +
+    shown + "</a>";
+}
+function holdingRows(chain, holdings) {
+  return holdings.map(function (held) {
+    return "<tr><td></td><td></td><td></td>" + numeric(decimalOf(held.amount, held.decimals)) +
+      "<td>" + linked(chain, held.token, escapeHtml(held.symbol)) + "</td>" + numeric("") +
+      numeric("") + "</tr>";
+  });
+}
+function accountRows(chain) {
+  var status = chain.accountsStatus;
+  var network = escapeHtml(chain.name || chain.chainId);
+  var accounts = [["float", chain.floatAccount]]
+    .concat((chain.concurrencyAccounts || []).map(function (address, i) { return [i, address]; }))
+    .concat([["payee", chain.payee]]);
+  var balances = [], nonces = [];
+  if (status) {
+    balances = [status.floatBalance].concat(status.balances, [status.payeeBalance]);
+    nonces = [status.floatNonce].concat(status.nonces, [status.payeeNonce]);
+  }
+  var block = status ? BigInt(status.block).toString() : "";
+  var row = function (role, address, balance, nonce) {
+    var short = "<code>" + escapeHtml(address.slice(0, 6) + "…" + address.slice(-4)) + "</code>";
+    return "<tr><td>" + network + "</td><td>" + role + "</td><td>" +
+      linked(chain, address, short) + "</td>" + numeric(balance) + "<td>ETH</td>" +
+      numeric(nonce) + numeric(block) + "</tr>";
+  };
+  var rows = accounts.map(function (account, n) {
+    return row(
+      account[0],
+      account[1],
+      status ? decimalOf(balances[n], 18) : "",
+      status ? BigInt(nonces[n]).toString() : "",
+    );
+  });
+  if (status) rows = rows.concat(holdingRows(chain, status.payeeTokens));
+  rows.push(row("forwarder", chain.forwarder, status ? decimalOf(status.forwarderBalance, 18) : "", ""));
+  if (status) rows = rows.concat(holdingRows(chain, status.forwarderTokens));
+  return rows;
+}
+function treasuryRows(chain) {
+  var run = chain.treasury;
+  return [
+    "<tr><td>" + escapeHtml(chain.name || chain.chainId) + "</td>" +
+    numeric(BigInt(run.covers).toString()) + numeric(decimalOf(run.target, 18)) +
+    numeric(decimalOf(run.reserve, 18)) + numeric(BigInt(run.block).toString()) + "</tr>",
+    '<tr><td>last run</td><td colspan="4">' + escapeHtml(run.outcome) + "</td></tr>",
+  ];
+}
+function statusHtml(root) {
+  var accounts = [], treasuries = [];
+  root.chains.forEach(function (chain) {
+    if (chain.floatAccount) accounts = accounts.concat(accountRows(chain));
+    if (chain.treasury) treasuries = treasuries.concat(treasuryRows(chain));
+  });
+  var sections = [];
+  if (accounts.length > 0) {
+    sections.push(
+      '<h2>Accounts</h2><div class="wide"><table><tr><th>Network</th><th>Account</th>' +
+        '<th>Address</th><th class="n">Balance</th><th>Asset</th><th class="n">Nonce</th>' +
+        '<th class="n">At block</th></tr>' + accounts.join("") + "</table></div>",
+    );
+  }
+  if (treasuries.length > 0) {
+    sections.push(
+      '<h2>Treasury</h2><div class="wide"><table><tr><th>Network</th><th class="n">Covers</th>' +
+        '<th class="n">Target (ETH)</th><th class="n">Reserve (ETH)</th>' +
+        '<th class="n">At block</th></tr>' + treasuries.join("") + "</table></div>",
+    );
+  }
+  return sections.join("") || '<p class="quiet">This relay shows no accounts.</p>';
+}
+document.getElementById("status").addEventListener("toggle", function (event) {
+  var details = event.currentTarget, shown = details.querySelector("div");
+  if (!details.open) return;
+  fetch("/", { headers: { accept: "application/json" } })
+    .then(function (answer) { return answer.json(); })
+    .then(function (root) { shown.innerHTML = statusHtml(root); })
+    .catch(function () { shown.textContent = "It couldn't be read. Close this and open it again."; });
+});
+document.querySelectorAll("button[data-copy]").forEach(function (button) {
+  button.addEventListener("click", function () {
+    navigator.clipboard.writeText(button.dataset.copy).then(function () {
+      button.textContent = "Copied";
+      setTimeout(function () { button.textContent = "Copy"; }, 1500);
+    });
+  });
+});
+document.getElementById("facilitator").addEventListener("submit", function (event) {
+  event.preventDefault();
+  location.href = "/x402/facilitator/" + event.currentTarget.elements.payout.value.trim() + "/";
+});
+</script>
 </body>
 </html>

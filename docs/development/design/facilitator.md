@@ -67,6 +67,21 @@ an address derived from the terms could only be settled under them. It would als
 set to keep track of. So there is one receipt address for a payout address, and the terms
 limit the call they come with.
 
+The terms are kept as the URL writes them and read on the chain a payment is on. A URL names
+no chain, and what a term means can differ between chains: a symbol is whichever token a
+chain's configuration gives it, and a cap written in whole tokens is expanded by that
+token's decimals there, so one address that's a token of other decimals on another chain is
+capped rightly on each. A cap without a decimal point is base units, as every amount on the
+wire is. A term can name its chain (`USDC@sepolia`, as ERC-681 writes a chain), and a cap
+that does is used before one that doesn't: Sepolia's fees are many times Ethereum's in the
+same token. Before anything is done with a URL its terms are checked against every chain
+served, so a symbol that's no token's, or a cap that can't be written in a token's base
+units, refuses the URL. A cap that named nothing would cap nothing, and say nothing of it.
+
+A token's decimals and symbol come from the configuration, not from the chain, so what a
+URL's terms mean doesn't move with what a token answers. The relay reads a token's
+`decimals()` only to check the configuration, and suspends a token that disagrees.
+
 What that leaves: whoever holds a buyer's signed payment, the buyer or the merchant, can
 settle it through the same payout's URL with other terms, or none. The buyer pays the same
 either way and the merchant is still the one paid, so there's nothing to gain by it.
@@ -97,7 +112,10 @@ submission.
 x402 has no notion of a facilitator's fee. The fee's split is answered in the
 `EXTENSION-RESPONSES` header, as an extension of Bruno's own. The body's `extensions` would
 reach the buyer, since the reference resource server encodes the whole settle result into the
-buyer's `PAYMENT-RESPONSE`, and a merchant's fee is its own business.
+buyer's `PAYMENT-RESPONSE`, and a merchant's fee is its own business. x402's own facilitator
+client puts the header's content on the result it hands a merchant's hooks, and its server
+takes it off before encoding the result for the buyer. A test runs both ends from x402's
+packages and holds Bruno to that (`test_facilitator_script.py`).
 
 The reasons Bruno adds are named `bruno_…`, written as x402's are. The specification doesn't
 hold a reason to its list, and none of its codes says a token isn't taken or a facilitator

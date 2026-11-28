@@ -46,11 +46,11 @@ from .chain import (
     word_of,
 )
 from .common import BrunoError
-from .config import ChainConfig, Hop, PoolKind, TreasuryConfig
+from .config import ChainConfig, Denomination, Hop, PoolKind, TreasuryConfig
 from .deployer import DEPLOYER
 from .evm import NATIVE_ASSET
 from .jsonrpc import Call, eth_call, result_of
-from .maintenance import AccountsStatus, AccountState, Denomination, Holding, shown_holdings
+from .maintenance import AccountsStatus, AccountState, Holding, shown_holdings
 from .measurements import UnavailableError
 from .prices import token_calls, tokens_of, walk
 from .pricing import fee_ceiling

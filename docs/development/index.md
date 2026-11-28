@@ -87,8 +87,11 @@ tag, and a release publishes only the tarball that job tested.
   the client's generated declarations alone, strictly, and runs `npm-test/smoke.ts`: a
   stand-in relay, one call paid over x402 by a viem account, the payment's signature checked.
 - `make npm-e2e` runs the tests marked `npm` (`test_bundler_clients.py`,
-  `test_sponsor_script.py`) on the local chain against both relays. Node runs in a container:
-  the user docs' own scripts from `npm-userops/`, installed with the packed client.
+  `test_sponsor_script.py`, `test_facilitator_script.py`) on the local chain against both
+  relays. Node runs in a container: the user docs' own scripts from `npm-userops/`, installed
+  with the packed client. The facilitator's are a merchant's server and a buyer made of
+  x402's own packages, each in a container of its own: the merchant given the hosted
+  facilitator's URL, and one that is its own facilitator through the REST API.
 
 A change to the client, `npm-test/` or `npm-userops/` is checked by these and by nothing in
 `make check` but the client's own Deno tests. The package managers' caches are kept in
@@ -112,9 +115,12 @@ in the same order on both, and what one finds improves the other.
 
 **Python writes golden vectors** that the Worker must reproduce exactly: runner initcode (as its
 keccak256), every gas figure, signed transactions, funding, bundles, RLP at its boundaries and
-QR codes (`make vectors`). It also writes the documents and page the Worker serves: OpenRPC,
-OpenAPI, and the root page, whose QR codes Python makes with segno and the Worker's own encoder
-reproduces, mask choice included.
+QR codes (`make vectors`). It also writes the documents and pages the Worker serves: OpenRPC,
+OpenAPI, the root's page and a facilitator's, with the style both have. The root page's QR
+codes Python makes with segno and the Worker's own encoder reproduces, mask choice included.
+The root page's script, which makes the accounts' and the treasury's tables from the root's
+JSON in the browser, is run by a Worker test on the JSON the Worker answers
+(`worker/test/front_test.ts`).
 
 **The server tests run against both.** The Worker runs under workerd, against anvil and the
 mock builder served over HTTP. Its batches and blocks are driven through test hooks that only a

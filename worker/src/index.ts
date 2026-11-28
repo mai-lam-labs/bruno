@@ -31,7 +31,8 @@ import { derive } from "./accounts.ts";
 import type { Builder } from "./builders.ts";
 import { Chain } from "./chain.ts";
 import type { DurableObjectNamespace, DurableObjectState } from "./cloudflare.ts";
-import { chainConfig, ConfigError } from "./config.ts";
+import { chainConfig, ConfigError, type Denomination, statedDenominations } from "./config.ts";
+import { InvalidParamsError } from "./wire.ts";
 import { type Address, bytes, checksum, type Hex, hexQuantity } from "./evm.ts";
 import {
   accountsEntry,
@@ -53,6 +54,13 @@ import {
   notFound,
   unsettled,
 } from "./app.ts";
+import {
+  checkTerms,
+  type FacilitatorInfo,
+  InvalidRouteError,
+  page as facilitatorPage,
+  type Route,
+} from "./facilitator.ts";
 import { errorObject, NotServedError } from "./operations.ts";
 import { openrpc } from "./rpc.ts";
 import { INVALID_NETWORK, INVALID_PAYLOAD, x402Url } from "./x402.ts";
@@ -226,6 +234,26 @@ async function route(request: Request, env: Env): Promise<Response> {
   return await stub.fetch(new Request(url, request));
 }
 
+/** Each served chain's tokens' decimals and symbols, as the configuration states them: what a
+ * facilitator URL's terms are read against, no chain's object asked. A chain whose tokens don't
+ * read has none. */
+function denominationsOf(env: Env): Map<number, Map<Address, Denomination>> {
+  const chains = (JSON.parse(CONFIG) as { chains?: Record<string, unknown> }).chains ?? {};
+  const stated = new Map<number, Map<Address, Denomination>>();
+  const serving = served(env);
+  for (const [key, entry] of Object.entries(chains)) {
+    const chainId = chainIdOf(key);
+    if (chainId === null || !serving.has(chainId)) continue;
+    try {
+      stated.set(chainId, statedDenominations(entry));
+    } catch (e) {
+      if (!(e instanceof ConfigError)) throw e;
+      stated.set(chainId, new Map());
+    }
+  }
+  return new Map([...stated].sort(([a], [b]) => a - b));
+}
+
 /**
  * The hosted x402 facilitator, which has no chain in its path: a payout address's page and
  * /supported are each chain's part, joined; a payment sent to /verify or /settle goes to the
@@ -233,12 +261,18 @@ async function route(request: Request, env: Env): Promise<Response> {
  */
 async function facilitator(request: Request, env: Env, url: URL): Promise<Response> {
   const rest = url.pathname.slice(FACILITATOR.length);
-  let endpoint: string;
+  let route: Route;
   try {
-    endpoint = facilitatorRoute(rest).endpoint;
+    route = facilitatorRoute(rest);
+    // what its terms name is known once every chain's tokens are: the configuration's
+    checkTerms(route.terms, denominationsOf(env));
   } catch (e) {
+    if (e instanceof InvalidRouteError) {
+      return errorResponse(new InvalidParamsError(e.field, e.refused));
+    }
     return errorResponse(e);
   }
+  const endpoint = route.endpoint;
   const to = (chainId: number): Promise<Response> => {
     const stub = env.RELAY.get(env.RELAY.idFromName(String(chainId)));
     const inner = new URL(url);
@@ -263,6 +297,12 @@ async function facilitator(request: Request, env: Env, url: URL): Promise<Respon
           joined[key] = value;
         }
       }
+    }
+    if (endpoint === "" && (request.headers.get("accept") ?? "").includes("text/html")) {
+      const told = { payout: route.payout, payTo: {}, tokens: {}, ...joined } as FacilitatorInfo;
+      return new Response(facilitatorPage(url.origin, route, told), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
     }
     return json(joined);
   }

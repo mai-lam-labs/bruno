@@ -1,6 +1,8 @@
 """What a visitor to the relay's root finds: the chains it serves and where each is, the
 documents describing the interface, and a page saying the same for a browser, with a QR code
-of each payee's address for donations.
+of each payee's address for donations; and the page of a payout address's x402 facilitator.
+The accounts and the treasury aren't in the root's page: its script reads them from the root's
+JSON when their section is opened.
 
 A chain's path is its network's name where it has one ("sepolia"), else its chain id; either
 routes to the chain."""
@@ -24,26 +26,20 @@ from .wire import Address, Quantity, Wire
 
 # a chain in a path: its id as canonical decimal (a safe integer), or a network's name
 CHAIN_PATTERN = whole("[1-9][0-9]{0,14}|[a-z][a-z0-9-]*")
-_CHAIN_ID = re.compile("[1-9][0-9]{0,14}")
+CHAIN_ID = re.compile("[1-9][0-9]{0,14}")
 _IDS = {name: chain_id for chain_id, name in NETWORK_NAMES.items()}
-# the page, its $names filled by page(); the Worker's is this one (make vectors)
+# the root's page and a facilitator's (facilitator.py's page), their $names filled as each is
+# made, and the style both have; the Worker's are these (make vectors)
 PAGE = Template(files("bruno.server").joinpath("front.html").read_text())
-# the documentation's index for an LLM (llmstxt.org), under the documentation site
+FACILITATOR = Template(files("bruno.server").joinpath("facilitator.html").read_text())
+STYLE = files("bruno.server").joinpath("front.css").read_text()
+# under the documentation site: its index for an LLM (llmstxt.org), Bruno's logo and Mai Làm's
+# icon, and the pages on accepting x402 payments and on being one's own facilitator
 LLMS = "llms.txt"
-# the page's accounts section, when a chain names its float: its $rows each account's
-ACCOUNTS = Template(
-    "<h2>Accounts</h2>\n<table>\n<tr><th>Network</th><th>Account</th><th>Address</th>"
-    '<th class="n">Balance</th><th>Asset</th><th class="n">Nonce</th>'
-    '<th class="n">At block</th></tr>\n'
-    "$rows\n</table>"
-)
-# the page's treasury section, when a chain has one: its $rows each chain's
-TREASURY = Template(
-    '<h2>Treasury</h2>\n<table>\n<tr><th>Network</th><th class="n">Covers</th>'
-    '<th class="n">Target (ETH)</th><th class="n">Reserve (ETH)</th>'
-    '<th class="n">At block</th></tr>\n'
-    "$rows\n</table>"
-)
+LOGO = "assets/bruno.svg"
+ICON = "assets/mailam.png"
+GUIDE = "using/facilitator/"
+OWN = "using/x402-facilitator/"
 
 
 class HoldingEntry(Wire, frozen=True):
@@ -183,7 +179,7 @@ def chain_path(chain_id: int) -> str:
 
 def chain_id_of(segment: str) -> int | None:
     """The chain a path segment names, by id or network name: None if it names none."""
-    if _CHAIN_ID.fullmatch(segment):
+    if CHAIN_ID.fullmatch(segment):
         return int(segment)
     return _IDS.get(segment)
 
@@ -229,33 +225,22 @@ def index(origin: str, chains: Mapping[int, ChainShown]) -> IndexResult:
 
 
 def page(origin: str, root: IndexResult) -> str:
-    """The root's page, for a browser: `root` as HTML."""
-    rows = "\n".join(
-        f"<tr><td>{escape(c.name or '')}</td><td>{c.chain_id}</td>"
-        f"<td><code>{escape(c.json_rpc)}</code></td><td><code>{escape(c.rest)}</code></td>"
-        f"<td>{'' if c.x402 is None else f'<code>{escape(c.x402)}</code>'}</td>"
-        f"<td>{escape('; '.join(c.problems)) if c.problems else 'ok'}</td></tr>"
-        for c in root.chains
-    )
+    """The root's page, for a browser: `root` as HTML, but for its accounts and treasuries,
+    which the page's script reads from the root's JSON when asked."""
     example = root.chains[0].json_rpc if root.chains else f"{origin}/{{chain}}"
-    networks: dict[str, list[str]] = {}
-    for c in root.chains:
-        networks.setdefault(c.payee, []).append(c.name or str(c.chain_id))
-    figures = "\n".join(
-        f"<figure>{svg(qr(payee))}<figcaption><code>{escape(payee)}</code>: "
-        f"{escape(', '.join(names))}</figcaption></figure>"
-        for payee, names in networks.items()
-    )
-    treasuries = "\n".join(treasury_row(c) for c in root.chains if c.treasury is not None)
-    accounts = "\n".join(account_rows(c) for c in root.chains if c.float_account is not None)
+    figures = "\n".join(donation(payee) for payee in dict.fromkeys(c.payee for c in root.chains))
     return PAGE.substitute(
         title=escape(root.title),
         description=escape(root.description),
         version=escape(root.version),
-        chains=rows,
+        style=STYLE,
+        logo=escape(root.documentation + LOGO),
+        icon=escape(root.documentation + ICON),
+        origin=escape(origin),
+        chains="\n".join(chain_shown(c) for c in root.chains),
         figures=figures,
-        status=status_sections(accounts, treasuries),
         example=escape(example),
+        guide=escape(root.documentation + GUIDE),
         documentation=escape(root.documentation),
         llms=escape(root.documentation + LLMS),
         openrpc=escape(root.openrpc),
@@ -265,115 +250,35 @@ def page(origin: str, root: IndexResult) -> str:
     )
 
 
-def status_sections(accounts: str, treasuries: str) -> str:
-    """Below the rest, after a rule: the accounts' rows as a section, then the treasuries',
-    each if there are any; nothing if neither."""
-    sections = [
-        ACCOUNTS.substitute(rows=accounts) if accounts else "",
-        TREASURY.substitute(rows=treasuries) if treasuries else "",
-    ]
-    shown = "\n".join(s for s in sections if s)
-    return f"<hr>\n{shown}" if shown else ""
-
-
-def account_rows(chain: ChainEntry) -> str:
-    """A chain's float, concurrency accounts, payee and forwarder on the page: each address,
-    shortened and linked to the chain's explorer if it has one, and its ETH and nonce (the
-    forwarder's ETH only); beneath the payee and the forwarder, what each holds of each token.
-    All as last read, at the one block, if they have been."""
-    if chain.float_account is None:
-        return ""
-    status = chain.accounts_status
-    network = escape(chain.name or str(chain.chain_id))
-    accounts = [
-        ("float", chain.float_account),
-        *((str(i), a) for i, a in enumerate(chain.concurrency_accounts)),
-        ("payee", chain.payee),
-    ]
-    rows: list[str] = []
-    for n, (role, address) in enumerate(accounts):
-        numbers = ["", "", ""]
-        if status is not None:
-            balances = [status.float_balance, *status.balances, status.payee_balance]
-            nonces = [status.float_nonce, *status.nonces, status.payee_nonce]
-            numbers = [
-                amount(int(balances[n], 16), 18),
-                str(int(nonces[n], 16)),
-                str(int(status.block, 16)),
-            ]
-        rows.append(
-            f"<tr><td>{network}</td><td>{role}</td><td>{linked(chain, address)}</td>"
-            f"{numeric(numbers[0])}<td>ETH</td>{numeric(numbers[1])}{numeric(numbers[2])}</tr>"
-        )
-    held = ["", ""]
-    if status is not None:
-        rows += holding_rows(chain, status.payee_tokens)
-        held = [amount(int(status.forwarder_balance, 16), 18), str(int(status.block, 16))]
-    rows.append(
-        f"<tr><td>{network}</td><td>forwarder</td><td>{linked(chain, chain.forwarder)}</td>"
-        f"{numeric(held[0])}<td>ETH</td>{numeric('')}{numeric(held[1])}</tr>"
-    )
-    if status is not None:
-        rows += holding_rows(chain, status.forwarder_tokens)
-    return "\n".join(rows)
-
-
-def holding_rows(chain: ChainEntry, holdings: Sequence[HoldingEntry]) -> list[str]:
-    """What the account in the row above holds of each token: a row each, the token's symbol
-    linked to the chain's explorer if it has one."""
-    rows: list[str] = []
-    for h in holdings:
-        symbol = escape(h.symbol)
-        if chain.explorer is not None:
-            symbol = f'<a href="{escape(chain.explorer)}/address/{escape(h.token)}">{symbol}</a>'
-        rows.append(
-            f"<tr><td></td><td></td><td></td>{numeric(amount(int(h.amount, 16), h.decimals))}"
-            f"<td>{symbol}</td>{numeric('')}{numeric('')}</tr>"
-        )
-    return rows
-
-
-def linked(chain: ChainEntry, address: str) -> str:
-    """An address shortened, linked to the chain's explorer if it has one."""
-    shown = f"<code>{escape(short(address))}</code>"
-    if chain.explorer is None:
-        return shown
-    return f'<a href="{escape(chain.explorer)}/address/{escape(address)}">{shown}</a>'
-
-
-def treasury_row(chain: ChainEntry) -> str:
-    """A chain's treasury on the page: its last run's own figures, at that run's block (how
-    many transactions the float and its accounts covered, the float's target, the payee's
-    reserve); beneath, what the run did. Balances are the accounts', as last read."""
-    t = chain.treasury
-    if t is None:
-        return ""
-    return "\n".join(
-        [
-            f"<tr><td>{escape(chain.name or str(chain.chain_id))}</td>"
-            f"{numeric(str(int(t.covers, 16)))}{numeric(amount(int(t.target, 16), 18))}"
-            f"{numeric(amount(int(t.reserve, 16), 18))}{numeric(str(int(t.block, 16)))}</tr>",
-            f'<tr><td>last run</td><td colspan="4">{escape(t.outcome)}</td></tr>',
-        ]
+def donation(payee: str) -> str:
+    """A payee on the root's page, to donate to: a QR code of its address and the address,
+    each a link a wallet opens (ERC-681's `ethereum:` URI, naming no chain: whichever the
+    wallet is on), and a button that copies the address."""
+    address = escape(payee)
+    return (
+        f'<figure><a href="ethereum:{address}">{svg(qr(payee))}</a>'
+        f'<figcaption><a href="ethereum:{address}"><code>{address}</code></a> '
+        f'<button type="button" data-copy="{address}">Copy</button></figcaption></figure>'
     )
 
 
-def short(address: str) -> str:
-    """An address shortened to its first and last few: 0x1234…abcd."""
-    return f"{address[:6]}…{address[-4:]}"
-
-
-def numeric(text: str) -> str:
-    """A number's cell: right-aligned, monospaced; empty if there's none."""
-    return f'<td class="n"><code>{text}</code></td>' if text else '<td class="n"></td>'
-
-
-def amount(units: int, decimals: int) -> str:
-    """`units` of a token with `decimals` as a decimal of exactly 6 places, cut (not rounded)
-    and zero-padded, so a column of them lines up."""
-    whole, part = divmod(units, 10**decimals)
-    fraction = str(part).rjust(decimals, "0")[:6].ljust(6, "0")
-    return f"{whole}.{fraction}"
+def chain_shown(chain: ChainEntry) -> str:
+    """A chain on the root's page: its name and id, then a row each for its endpoints (x402's
+    only if it has one) and for what's wrong with it, if anything. A URL is never wrapped: a
+    narrow window scrolls it."""
+    named = f"{escape(chain.name)} <small>chain {chain.chain_id}</small>" if chain.name else ""
+    endpoints = [("JSON-RPC (POST)", chain.json_rpc), ("REST", chain.rest)]
+    if chain.x402 is not None:
+        endpoints.append(("x402 (POST)", chain.x402))
+    rows = [
+        f"<tr><th>{name}</th><td><code>{escape(url)}</code></td></tr>" for name, url in endpoints
+    ]
+    status = escape("; ".join(chain.problems)) if chain.problems else "ok"
+    rows.append(f"<tr><th>Status</th><td>{status}</td></tr>")
+    return (
+        f"<h3>{named or f'chain {chain.chain_id}'}</h3>\n"
+        '<div class="wide"><table class="urls">\n' + "\n".join(rows) + "\n</table></div>"
+    )
 
 
 def qr(text: str) -> tuple[bytes, ...]:

@@ -25,7 +25,6 @@ from .chain import (
     ChainError,
     Latest,
     code_of,
-    data_of,
     empty_call,
     has_code,
     quantity,
@@ -33,7 +32,7 @@ from .chain import (
     word_of,
 )
 from .common import BrunoError
-from .config import ChainConfig, Eip712Domain
+from .config import ETH, ChainConfig, Eip712Domain
 from .deployer import DEPLOYER, RUNTIME
 from .eip3009 import measured as measured_transfer
 from .eip3009 import measuring as measuring_transfer
@@ -47,7 +46,7 @@ from .multicall import CODE_HASH as MULTICALL3_CODE_HASH
 from .multicall import MULTICALL3
 from .refusals import Category, Refusal, Refused, Wording, message, refused
 from .runner import Erc20
-from .tokens import balance_of_call, decimals_call, erc20, symbol_call, symbol_of
+from .tokens import balance_of_call, decimals_call, erc20
 from .tokens import measuring as measuring_balance
 from .units import Millis, Seconds
 
@@ -103,7 +102,8 @@ _TOKENS = 7
 class Measurements:
     """A chain as measured at `block`: its fork's schedule, each
     token's measured gas (None for ETH, read with BALANCE; an x402 token's transfer gas with
-    it, and its transfer by the payee's forwarder), decimals and symbol, which tokens the
+    it, and its transfer by the payee's forwarder), its decimals and symbol as configured (a
+    token's decimals checked against its own decimals()), which tokens the
     payee holds some of, and whether the payee's account is yet to be created (`payee_new`: it
     holds no ETH, so ETH forwarded to it may create it); each token suspended
     and why, and each taken without x402 and why; whether it's an OP-stack chain (a data fee
@@ -166,7 +166,6 @@ async def measure(
             Call("eth_getCode", [MULTICALL3, "latest"]),
             *(measuring_balance(t, payee) for t in erc20s),
             *(decimals_call(t) for t in erc20s),
-            *(symbol_call(t) for t in erc20s),
             *(call for call, _ in transfers),
             *(balance_of_call(t, payee) for t in erc20s),
             *(call for call, _ in forwards),
@@ -200,8 +199,9 @@ async def measure(
     elif op_stack and not await _data_fee_known(chain, block):
         unavailable = Unavailable(refused(Refusal.UNKNOWN_FEE_FORMULA))
     tokens: dict[ChecksumAddress, Erc20 | None] = {NATIVE_ASSET: None}
-    decimals = {NATIVE_ASSET: 18}
-    symbols = {NATIVE_ASSET: "ETH"}
+    stated = {t.address: t.denomination for t in config.tokens}
+    decimals = {NATIVE_ASSET: ETH.decimals}
+    symbols = {NATIVE_ASSET: ETH.symbol}
     suspended: dict[ChecksumAddress, str] = {}
     without_x402: dict[ChecksumAddress, str] = {}
     payee_holds: set[ChecksumAddress] = set()
@@ -211,13 +211,30 @@ async def measure(
         for i, token in enumerate(erc20s):
             try:
                 tokens[token] = erc20(token, payee, _int(answers[_TOKENS + i]), schedule)
-                decimals[token] = _int(answers[_TOKENS + n + i])
-                symbols[token] = symbol_of(data_of(result_of(answers[_TOKENS + 2 * n + i])))
+                read = _int(answers[_TOKENS + n + i])
             except (JsonRpcError, ChainError, ValueError) as e:
                 logger.warning("chain %d: %s unmeasured: %s", chain.chain_id, token, e)
-                suspended[token] = "its balanceOf, decimals() or symbol() didn't measure"
+                suspended[token] = "its balanceOf or decimals() didn't measure"
                 tokens.pop(token, None)
-        at = _TOKENS + 3 * n
+                continue
+            # its decimals and symbol are the configuration's. The chain's decimals() only
+            # checks them: a token configured with another's is suspended, its amounts unknown
+            if read != stated[token].decimals:
+                logger.warning(
+                    "chain %d: %s has %d decimals, not the %d configured",
+                    chain.chain_id,
+                    token,
+                    read,
+                    stated[token].decimals,
+                )
+                suspended[token] = (
+                    f"its decimals() is {read}, not the {stated[token].decimals} configured"
+                )
+                tokens.pop(token, None)
+                continue
+            decimals[token] = read
+            symbols[token] = stated[token].symbol
+        at = _TOKENS + 2 * n
         for i, (token, (_, data)) in enumerate(zip(domains, transfers, strict=True)):
             current = tokens.get(token)
             if current is None:

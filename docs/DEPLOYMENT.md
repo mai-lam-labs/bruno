@@ -87,7 +87,7 @@ configures one and whose payee the key is.
 Nothing is read on start: the server starts whatever the chains are doing. Each chain is
 measured when it's first needed, and again once `measure_seconds` old ([design, measured, not
 assumed](https://github.com/mai-lam-labs/bruno/blob/main/docs/development/design/reads.md#measured-not-assumed)): its nodes' chain id, the fork in force, the deployer's code, each token's
-`balanceOf` gas, decimals and symbol, each x402 token's `transferWithAuthorization` signed for
+`balanceOf` gas and its `decimals()` (checked against the configured `decimals`), each x402 token's `transferWithAuthorization` signed for
 its `eip3009` domain, and the payee's balance of it. A token that fails is suspended; a chain
 whose nodes are another chain, whose fork no schedule matches, or whose deployer is missing is
 unavailable (503); a chain where the payee's forwarder isn't deployed takes no sponsorship
@@ -121,10 +121,11 @@ local chain, spending nothing: both relays on their own clocks, funded both ways
 
 | Path | |
 |---|---|
-| `/` | The chains served and the documents: JSON, or a page with a QR code of the payee for donations; each chain's float and concurrency accounts, its treasury's last run, and what's wrong with it as last measured |
+| `/` | The chains served and the documents, each chain's float and concurrency accounts, its treasury's last run, and what's wrong with it as last measured: JSON, or for a browser a page, with a QR code of the payee for donations. The page reads the accounts and the treasury from the JSON only when their section is opened |
 | `/{chain}/v1/…` | REST ([SPEC.md, Interface](SPEC.md#interface)) |
 | `POST /{chain}` | JSON-RPC |
 | `POST /{chain}/v1/x402` | A call paid over x402, on a chain with an `eip3009` token ([design, x402](https://github.com/mai-lam-labs/bruno/blob/main/docs/development/design/x402.md)) |
+| `/x402/facilitator/{payout}/…` | The hosted x402 facilitator of a payout address: x402's `/supported`, `/verify` and `/settle`, and the address's own page ([Accepting x402 payments](using/facilitator.md)) |
 | `/.well-known/x402` | Each chain's x402 endpoint, for discovery |
 | `/openapi.json` | OpenAPI, the x402 operation with its `x-payment-info` |
 | `/openrpc.json` | OpenRPC; also `rpc.discover` |
@@ -286,9 +287,9 @@ object, where a check spans its fields, such as a multiplier under 1: `tokens[2]
     {"url": "https://…", "mode": "dropping"}
   ],
   "tokens": [
-    {"address": "0x…USDC", "margin_multiplier": "1.003",
+    {"address": "0x…USDC", "symbol": "USDC", "decimals": 6, "margin_multiplier": "1.003",
      "price": [{"kind": "uniswap-v3", "pool": "0x…USDC/WETH"}]},
-    {"address": "0x…UNI", "margin_multiplier": "1.02",
+    {"address": "0x…UNI", "symbol": "UNI", "decimals": 18, "margin_multiplier": "1.02",
      "price": [{"kind": "uniswap-v3", "pool": "0x…UNI/USDC"},
                {"kind": "uniswap-v3", "pool": "0x…USDC/WETH"}]},
     {"address": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"}
@@ -334,6 +335,8 @@ its own, the same in both.
 | Field | Default | |
 |---|---|---|
 | `address` | required | An asset accepted in payment: a token, or ERC-7528's `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE` for ETH. |
+| `symbol` | required, none for ETH | What the token is called: on the root's page, and in a facilitator URL's terms, where a merchant may name the token by it. One a chain, in any case. |
+| `decimals` | required, none for ETH | How many decimal places the token's amounts have: what `min_fee`'s amount and a facilitator URL's cap in whole tokens are expanded by. The relay doesn't take it from the chain. It reads the token's `decimals()` when it measures the chain, and suspends a token whose answer differs. |
 | `price` | required, none for ETH or WETH | The pools from the token to `weth`, in order: `{"kind": "uniswap-v2" \| "uniswap-v3", "pool"}`. Each pool's `token0()` and `token1()` say which side is which. |
 | `margin_multiplier` | `"1"` | The token's margin, on top of the chain's: what converting it costs, `"1.003"` through a 0.3% pool. |
 | `eip3009` | none | `{"name", "version"}`: the token's EIP-712 domain, its `name()` and `version()`. The token is then taken over x402 too, paid by `transferWithAuthorization`. Ethereum's USDC: `"USD Coin"`, `"2"`; Sepolia's: `"USDC"`, `"2"`. |
@@ -352,7 +355,7 @@ path fails the transfer, and the submission with it.
 |---|---|---|
 | `margin_multiplier` | `"1"` | The chain's margin, over cost and our fee. |
 | `min_fee_per_gas` | `0` | The least our fee is, in wei a gas: what we earn when the market tips little. |
-| `min_fee` | none | The least our fee is on a transaction: `{"token", "amount"}`, the amount in whole tokens (by the token's `decimals()`), the token one the chain accepts, priced through its pools. `"0.01"` of USDC is a cent. |
+| `min_fee` | none | The least our fee is on a transaction: `{"token", "amount"}`, the amount in whole tokens (by the token's `decimals`), the token one the chain accepts, priced through its pools. `"0.01"` of USDC is a cent. |
 | `price_ttl_seconds` | `60` | How long a token's price is reused before the pools are read again. Concurrent requests for a price being read share the one read. |
 | `quote_blocks` | `1` | How many blocks of base-fee rise a quote, and a top-up, allow for. |
 

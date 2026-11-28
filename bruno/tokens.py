@@ -9,7 +9,6 @@ from .jsonrpc import Call, eth_call
 from .runner import Erc20
 
 _DECIMALS = selector("decimals()")
-_SYMBOL = selector("symbol()")
 _ALLOWANCE = selector("allowance(address,address)")
 
 
@@ -48,17 +47,3 @@ def allowance_call(
 def decimals_call(token: ChecksumAddress) -> Call:
     """`token`'s decimals()."""
     return eth_call(token, _DECIMALS)
-
-
-def symbol_call(token: ChecksumAddress) -> Call:
-    """`token`'s symbol()."""
-    return eth_call(token, _SYMBOL)
-
-
-def symbol_of(answer: bytes) -> str:
-    """A symbol() answer as text: an ABI string, or, as some older tokens answer (MKR's),
-    bytes32 padded with zeros; undecodable bytes replaced."""
-    if len(answer) == 32:
-        return answer.rstrip(b"\0").decode("utf-8", errors="replace")
-    length = int.from_bytes(answer[32:64])
-    return answer[64 : 64 + length].decode("utf-8", errors="replace")

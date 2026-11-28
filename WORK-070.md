@@ -7,7 +7,11 @@ then the facilitator built on them. The rest is carried from 0.6.1.
 
 Everything built so far is committed and pushed on `next-0.7.0`, with the draft pull request
 (#20), whose description is kept up with each push. The last push's run on CI hasn't been
-read yet: read it first (`gh pr checks 20`).
+read yet: read it first (`gh pr checks 20`). Before it, locally: `make check` passed, 584
+tests on each fork on both relays, with the Worker's 46, before the Worker's terms were read
+from the bundled configuration; since that, the facilitator, documents and server tests (121
+on both relays), the Worker's suite and `make npm-e2e` (32). `make npm-test` wasn't run, the
+client being untouched.
 
 - The groundwork is done: steps 1 to 7, several calls in a submission and one planner for
   everything, in both relays, the client and the docs (`39e5147` and before).
@@ -46,17 +50,32 @@ read yet: read it first (`gh pr checks 20`).
   - Docs: `docs/using/facilitator.md` (a merchant's page, in the navigation, its `task`
     the `llms.txt` route), `design/facilitator.md`, and `plans/facilitator.md` cut down to
     what isn't built.
+- A stock merchant and a stock buyer, made of x402's own packages (2.32.0), run end to end
+  on both relays (`bruno/tests/test_facilitator_script.py`, in `make npm-e2e`):
+  `npm-userops/facilitator-merchant.ts`, x402's Express middleware given the facilitator
+  URL, and `facilitator-buyer.ts`, x402's fetch, each in a container of its own
+  (`npm_scripts.serving` runs one that serves). Both are included whole in the merchant's
+  page. The merchant's `onAfterSettle` hook is handed the fee's split, and the buyer is
+  told nothing of it.
+- The example, a merchant that is its own facilitator: `npm-userops/x402-own-facilitator.ts`,
+  x402's Express middleware given an object in place of a facilitator's URL, which
+  verifies a payment and settles it with the client's `quote` and `payAndSubmit`, the
+  buyer's transfer as the call and the merchant's signed fee as the payment. Tested on both
+  relays with the same stock buyer (a merchant's wallet holding nothing ends with the price
+  less the fee, one Multicall3 transaction). Its page is `docs/using/x402-facilitator.md`,
+  under Integrations, linked from the x402 page and the merchant's page.
 
-What's next, in order:
+- The pages: the relay's home page and a payout address's facilitator page, in Mai Làm's
+  style (`bruno/server/front.css`, shared by `front.html` and `facilitator.html`; the
+  Worker's copies in `front.json`, by `make vectors`). The home page no longer carries the
+  accounts' and the treasury's tables: a closed section's script makes them from the root's
+  JSON when it's opened (`worker/test/front_test.ts` runs that script on the Worker's
+  JSON). It has a section on accepting x402 payments, with a box that opens a payout
+  address's page. `GET /x402/facilitator/<payout>/[terms/]` answers a browser that page
+  (`facilitator.page` in both relays), and JSON otherwise.
 
-1. A stock merchant and a stock buyer run end to end with x402's own packages, in Docker as
-   the other user docs' scripts are (`npm-userops/`, `make npm-e2e`). It tests the one
-   integration a merchant makes, and whether the reference server hands the merchant the
-   fee from `EXTENSION-RESPONSES`, which the merchant's page says and nobody has seen.
-2. [The example](#example-be-your-own-x402-facilitator), a merchant running its own.
-3. [The pages people see](#the-pages-people-see): the page for a payout address as HTML,
-   and the relay's home page, in one style.
-4. [Before the release](#before-the-release).
+What's next: [before the release](#before-the-release), and what's
+[left of the pages](#the-pages-people-see).
 
 v0.6.1 was never deployed and 0.7 is the next deploy. So the Worker reads a submission's
 stored row as 0.6.0 wrote it, and no sponsorship's row in an older shape.
@@ -107,58 +126,59 @@ its [design page](docs/development/design/facilitator.md), and what isn't built 
 
 Two things about it that only this note says:
 
-- What's said of x402 in those pages was read on 2026-11-28 from the specification, its
-  extension specs and the reference TypeScript code by an agent, and not checked further.
-  Not read: `settlePayment`, which prepares a settle result before it's encoded for the
-  buyer, and so whether the reference server really hands a merchant `extensionResponses`
-  untouched. The end-to-end script with x402's own packages would show it.
-- `/settle`'s wait of five blocks and its answer `bruno_not_included` were built as I
-  proposed them. The user ruled "a reasonable wait and then whatever the HTTP equivalent or
-  x402 equivalent is of EAGAIN", and hasn't said yes to this form of it in so many words.
+- What's said of x402's specification in those pages (no notion of a fee, reasons not held
+  to a list, extension names unrestricted) was read on 2026-11-28 by an agent, and not
+  checked further. What's said of its reference code was read since in the packages npm
+  installs (`dist/npm-userops/node_modules/@x402`, 2.32.0), and the stock run holds the
+  first two: the facilitator client puts `EXTENSION-RESPONSES` on the verify and settle
+  results and the server takes it off what the buyer is told; a facilitator is given 90
+  seconds for one answer; each endpoint's URL is the base and `/verify` joined; a buyer
+  signs `validAfter` 0 and `validBefore` now plus `maxTimeoutSeconds` (300 if the merchant
+  gives none); the Express middleware holds the handler's answer until the settlement, and
+  sends a 402 in its place if that fails.
+- x402's client, left as it comes, pays at most a dollar for one payment and only in a
+  token it knows on that chain (USDC on Ethereum; none on Sepolia). A payment through the
+  hosted facilitator has to exceed the fee, so on Ethereum a stock buyer's payment lies
+  between the fee and a dollar unless the buyer raises its limit. The merchant's page says
+  so. Nothing to build, but it bears on how the facilitator is presented.
+
 
 ## The pages people see
 
-After the facilitator, before the release: the relay's home page and the facilitator's page
-for a payout address, in one style, Mai Làm's. Easy to find from each other and from the
-docs, and each explaining what's needed on its own: what Bruno is, what a facilitator URL
-is and how to set one up, its terms and how to write them, the fee now.
+Built. Left of them:
 
- * Make the same style as MaiLam generally
- * Cream background, include the Bruno logo on the page 
- * Improve the accounts status display, I think it should be expandable and not loaded by default, so it's AJAX loaded style from a JSON resource on the backend (this reduces the consumption of the landing page)
+- Nobody has looked at them in a browser. `scratchpad/render.py` writes both with sample
+  figures (`scratchpad/home.html`, `scratchpad/facilitator.html`); the accounts section
+  only loads from a running relay.
+- The logo and the icon are the documentation site's (`assets/bruno.svg`,
+  `assets/mailam.png` under the documentation's URL), not served by the relay: a relay
+  whose documentation is elsewhere shows what's there.
+- In the Worker, the home page still reads each chain's object for its row (what's wrong
+  with it, whether it takes x402). Only the tables were moved out of the page.
+- A payout address's page doesn't quote the fee now
+  ([its plan](docs/development/plans/facilitator.md#not-built)).
+- Built since, on the user's rulings of 2026-11-28, in both relays:
+  - Each configured token states its `symbol` and `decimals` (`config.default.json` too;
+    breaking for a configuration). The relay no longer reads `symbol()`, and reads
+    `decimals()` only as a check: a token that disagrees is suspended (`test_degraded.py`).
+  - A facilitator URL's terms name a token by address or symbol, with `@<chain>` for one
+    chain alone; a cap with a decimal point is whole tokens, without one base units
+    (`1000` is a thousand base units, `1000.0` a thousand tokens). They're kept as written
+    (`WrittenTerms`, `Named`, `Cap`) and read on a chain (`on`, `termsOn`), a cap naming the
+    chain used before one that doesn't; `check` refuses what names nothing. In the Worker
+    the outer handler checks them against the bundled configuration's tokens
+    (`statedDenominations`), no chain's object asked. The tests' bundled configuration
+    (`worker/src/configuration.js`) states the local chain's tokens for it, and has to
+    agree with `bruno/tests/served.py`'s.
+  - `GET` of a facilitator URL answers `tokens` by network (each token taken, its symbol,
+    decimals and `maxFee`), and its page shows a cap both ways.
+  - The home page's chains are a block each, and its donate section is a QR code and
+    address that are `ethereum:` links (ERC-681), with a copy button and no chain names.
 
 ## Example: Be your own x402 facilitator
 
-Add a runnable merchant-side example at `docs/using/x402-facilitator.md` under Using Bruno
-→ Integrations. Link it from [Paying over x402](docs/using/x402.md). Show one paid HTTP
-endpoint, a small facilitator adapter wired into the x402 server, and a stock x402 buyer.
-The merchant keeps the key for its own receipt wallet and advertises that address as
-`payTo`. The adapter uses Bruno's existing Ethereum REST API. The example pays in USDC, and
-nothing in the adapter is USDC's alone: the token is the payment's.
-
-1. In `verify`, check the buyer's signed `exact` payment against the merchant's requirements,
-   including the token, the amount, the receipt address and the validity window. ABI-encode
-   the authorization as a call to the token's `transferWithAuthorization`.
-2. Send that call to `POST /ethereum/v1/quote` with the token in `tokens` and the merchant's
-   receipt address as `payer`. This prices the buyer's transfer and the merchant's signed
-   fee transfer together. Check the live quote against the merchant's fee cap and the
-   buyer's payment amount.
-3. In `settle`, quote again: the handler has run since `verify`, and the price holds only
-   until the quote's `validUntilBlock`. Have the merchant sign that quote's EIP-712
-   `typedData`, with a `validBefore` at its deadline's time if the relay takes one nearer
-   than the quote's (to check). Send the same call and the fee authorization in
-   `payment.transfer` to `POST /ethereum/v1/submissions`. Choose a `maxBlockNumber` within
-   the buyer's authorization window.
-4. Wait for inclusion at the submission's status URL and return its transaction's hash in
-   the buyer-facing x402 settlement. Keep the submission's id by the buyer's nonce, and on a
-   retry read that submission's status before signing another fee authorization.
-
-Demonstrate a merchant starting with none of the token and a buyer using a stock client. Check that
-the buyer's transfer and the fee transfer land in one transaction, that the merchant
-receives the payment less the quoted fee, and that the settlement response names that
-transaction. Explain that anyone who has the merchant's fee authorization can submit it on
-its own until its `validBefore`. Link to the [direct settlement
-design](docs/development/design/runner.md) and [REST request examples](docs/using/rest.md).
+Built ([Your own x402 facilitator](docs/using/x402-facilitator.md)). What the example
+leaves out is in [its plan](docs/development/plans/facilitator.md#merchant-run-facilitator).
 
 ## After deploying
 

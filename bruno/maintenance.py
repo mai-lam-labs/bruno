@@ -11,6 +11,7 @@ from eth_typing import ChecksumAddress
 
 from .accounts import derive
 from .chain import Chain, ChainError, quantity, word_of
+from .config import Denomination
 from .jsonrpc import Answer, Call, JsonRpcError, result_of
 from .tokens import balance_of_call
 
@@ -54,14 +55,6 @@ async def monitor(
         )
         for i, (index, address) in enumerate(accounts)
     )
-
-
-@dataclass(frozen=True, slots=True)
-class Denomination:
-    """A token's decimals and symbol: how its amounts are written."""
-
-    decimals: int
-    symbol: str
 
 
 @dataclass(frozen=True, slots=True)

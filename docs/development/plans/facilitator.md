@@ -13,13 +13,9 @@ transfers through a receipt wallet. What a merchant does is in
 
 ## Not built
 
-- **A page for a payout address.** `GET` of a facilitator URL answers JSON. A person setting
-  one up wants a page: the receipt address, the terms the URL carries, the fee now, and the
-  steps.
-- **A stock merchant and a stock buyer, end to end.** The tests speak x402's `/verify` and
-  `/settle` directly. A script with x402's own server middleware and client, run as the
-  other user docs' scripts are, would show the integration a merchant makes, and that the
-  reference server hands the merchant the fee from `EXTENSION-RESPONSES`.
+- **The fee now, on a payout address's page.** The page has the receipt addresses, the terms
+  the URL carries and the steps, and says what the fee is made of. It doesn't quote one: a
+  fee is the relay's price for a settlement, which wants a payment to price.
 - **Buyers that are smart wallets not deployed yet.** Refused now. The buyer signs exactly
   the price, so the deployment's cost has nowhere to come from but the merchant's part.
 - **Tokens the relay can't bound.** A token is settled only where its key-signed transfer is
@@ -36,14 +32,16 @@ transfers through a receipt wallet. What a merchant does is in
 
 ## Merchant-run facilitator
 
-Publish “Be your own x402 facilitator” under Using Bruno → Integrations. The merchant
-keeps its own receipt key and adds a small adapter to its x402 server. It validates the
-buyer payment, quotes the buyer's USDC transfer with the receipt wallet as fee payer,
-then submits that call and the merchant's signed fee to Bruno. The fee can come from
-the payment that just arrived. Return the hash containing the buyer's transfer and
-reuse the original submission on retries. Explain that the merchant's standalone fee
-authorization remains independently usable until expiry. Show the flow with a stock
-buyer and a merchant starting with zero USDC.
+Published as [Your own x402 facilitator](../../using/x402-facilitator.md): a merchant keeps
+the key of the wallet its buyers pay, and its x402 server settles through the REST API. Not
+built in the example:
+
+- **Smart-wallet buyers.** Its `verify` recovers a key's signature. A smart wallet's needs
+  an ERC-1271 read, and so a node.
+- **A check of the buyer's balance at `verify`.** A quote of a call the relay bounds
+  simulates nothing, so a buyer holding too little is found at `settle`, where the relay
+  refuses the submission and nothing moves. A dry run of a submission over REST would let
+  `verify` find it, as the hosted facilitator's does.
 
 ## Earlier fee research
 

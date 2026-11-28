@@ -13,7 +13,6 @@ import {
   codeOf,
   emptyCall,
   hasCode,
-  hexOf,
   type Latest,
   quantity,
   simulatingCall,
@@ -22,23 +21,16 @@ import {
 import { type Answer, JsonRpcError, resultOf } from "./jsonrpc.ts";
 import { type AccountsStatus, statusFromJson, statusToJson } from "./maintenance.ts";
 import type { Store } from "./store.ts";
-import type { ChainConfig, Eip712Domain } from "./config.ts";
+import { type ChainConfig, type Eip712Domain, ETH } from "./config.ts";
 import { agrees, checking, GAS_PRICE_ORACLE, read, reading } from "./datafee.ts";
 import { DEPLOYER, RUNTIME } from "./deployer.ts";
 import { measured as measuredTransfer, measuring as measuringTransfer } from "./eip3009.ts";
-import { type Address, bytes, hex, hexQuantity, keccak, NATIVE_ASSET } from "./evm.ts";
+import { type Address, hex, hexQuantity, keccak, NATIVE_ASSET } from "./evm.ts";
 import { type GasSchedule, scheduleOf as forkScheduleOf } from "./forks.ts";
 import { measured as measuredForward, measuring as measuringForward } from "./forwarder.ts";
 import { CODE_HASH as MULTICALL3_CODE_HASH, MULTICALL3 } from "./multicall.ts";
 import type { Erc20 } from "./runner.ts";
-import {
-  balanceOfCall,
-  decimalsCall,
-  erc20,
-  measuring as measuringBalance,
-  symbolCall,
-  symbolOf,
-} from "./tokens.ts";
+import { balanceOfCall, decimalsCall, erc20, measuring as measuringBalance } from "./tokens.ts";
 import { Millis, millisOf, Seconds } from "./units.ts";
 import {
   type Category,
@@ -90,8 +82,8 @@ export class UnavailableError extends Error {
 }
 
 /** A chain as measured at `block`: its fork's schedule, each token's
- * measured gas (null for ETH; its transfer by the payee's forwarder with it), decimals and
- * symbol, the tokens the payee holds, and whether the payee's account is yet to be created
+ * measured gas (null for ETH; its transfer by the payee's forwarder with it), its decimals and
+ * symbol as configured (a token's decimals checked against its own decimals()), the tokens the payee holds, and whether the payee's account is yet to be created
  * (`payeeNew`: it holds no ETH, so ETH forwarded to it may create it); each token
  * suspended and why, each taken without x402 and why; whether it's an OP-stack chain; why the
  * chain is unavailable; and why it takes no sponsorship, if it takes none (`unsponsored`: the
@@ -159,7 +151,6 @@ export async function measure(
     { method: "eth_getCode", params: [MULTICALL3, "latest"] },
     ...erc20s.map((t) => measuringBalance(t, payee)),
     ...erc20s.map(decimalsCall),
-    ...erc20s.map(symbolCall),
     ...transfers.map((t) => t.call),
     ...erc20s.map((t) => balanceOfCall(t, payee)),
     ...forwards.map((f) => f.call),
@@ -196,8 +187,9 @@ export async function measure(
     unavailable = { refused: refused("unknown-fee-formula") };
   }
   const tokens = new Map<Address, Erc20 | null>([[NATIVE_ASSET, null]]);
-  const decimals = new Map<Address, number>([[NATIVE_ASSET, 18]]);
-  const symbols = new Map<Address, string>([[NATIVE_ASSET, "ETH"]]);
+  const stated = new Map(config.tokens.map((t) => [t.address, t.denomination]));
+  const decimals = new Map<Address, number>([[NATIVE_ASSET, ETH.decimals]]);
+  const symbols = new Map<Address, string>([[NATIVE_ASSET, ETH.symbol]]);
   const suspended = new Map<Address, string>();
   const withoutX402 = new Map<Address, string>();
   const payeeHolds = new Set<Address>();
@@ -205,20 +197,38 @@ export async function measure(
   if (schedule !== null) {
     const n = erc20s.length;
     for (const [i, token] of erc20s.entries()) {
+      let read: number;
       try {
         tokens.set(
           token,
           erc20(token, payee, Number(quantity(resultOf(at(TOKENS + i)))), schedule),
         );
-        decimals.set(token, Number(quantity(resultOf(at(TOKENS + n + i)))));
-        symbols.set(token, symbolOf(bytes(hexOf(resultOf(at(TOKENS + 2 * n + i))))));
+        read = Number(quantity(resultOf(at(TOKENS + n + i))));
       } catch (e) {
         console.warn(`chain ${chain.chainId}: ${token} unmeasured:`, e);
-        suspended.set(token, "its balanceOf, decimals() or symbol() didn't measure");
+        suspended.set(token, "its balanceOf or decimals() didn't measure");
         tokens.delete(token);
+        continue;
       }
+      // its decimals and symbol are the configuration's. The chain's decimals() only checks
+      // them: a token configured with another's is suspended, its amounts unknown
+      const configured = stated.get(token) ?? ETH;
+      if (read !== configured.decimals) {
+        console.warn(
+          `chain ${chain.chainId}: ${token} has ${read} decimals, not the ` +
+            `${configured.decimals} configured`,
+        );
+        suspended.set(
+          token,
+          `its decimals() is ${read}, not the ${configured.decimals} configured`,
+        );
+        tokens.delete(token);
+        continue;
+      }
+      decimals.set(token, read);
+      symbols.set(token, configured.symbol);
     }
-    const first = TOKENS + 3 * n;
+    const first = TOKENS + 2 * n;
     for (const [i, token] of [...domains.keys()].entries()) {
       const current = tokens.get(token);
       const transfer = transfers[i];

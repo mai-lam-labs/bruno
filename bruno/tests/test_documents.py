@@ -170,8 +170,9 @@ async def test_the_root_lists_the_chains_and_documents(served: Served) -> None:
             "x402Tokens": [USDC.address],
         }
     ]
-    assert "<h2>Accounts</h2>" in browsed.text
-    assert f"<code>{TEST_FLOAT.address[:6]}…{TEST_FLOAT.address[-4:]}</code>" in browsed.text
+    # the accounts aren't in the page: its script reads them from the root's JSON when asked
+    assert '<details id="status">' in browsed.text
+    assert TEST_FLOAT.address[:6] not in browsed.text
     assert root.json()["openrpc"] == f"{at}/openrpc.json"
     assert root.json()["openapi"] == f"{at}/openapi.json"
     assert root.json()["documentation"] == "https://docs.mailam.app/bruno/"

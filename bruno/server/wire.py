@@ -1173,12 +1173,24 @@ class FeeSplit(Wire, frozen=True, omit_defaults=False):
     payout: str
 
 
+class TokenTerms(Wire, frozen=True):
+    """A token a facilitator URL takes on a chain: its address, symbol and decimals, and the
+    most the fee may be in it, in its base units, if the URL caps it."""
+
+    token: Address
+    symbol: str
+    decimals: int
+    max_fee: DecimalInteger | None = None
+
+
 class FacilitatorInfo(Wire, frozen=True):
-    """A payout address's facilitator: where its buyers pay on each chain (`payTo`, by CAIP-2
-    network), which is what a merchant puts in its payment requirements."""
+    """A payout address's facilitator, by CAIP-2 network: where its buyers pay on each chain
+    (`payTo`), which is what a merchant puts in its payment requirements, and the tokens its
+    URL takes there, as its terms mean on that chain."""
 
     payout: Address
     pay_to: dict[str, Address]
+    tokens: dict[str, tuple[TokenTerms, ...]]
 
 
 class X402Result(Wire, frozen=True):

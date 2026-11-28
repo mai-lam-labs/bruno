@@ -7,15 +7,18 @@ description: "What the relay measures of a chain and when, degrading rather than
 ## Measured, not assumed
 
 **What the relay knows of a chain, it measures,** in one batch: its nodes' chain id, the fork,
-the deployer's code, whether the payee's forwarder is deployed, each token's `balanceOf` gas,
-decimals and symbol, each x402 token's transfer, each token's transfer as the forwarder makes
+the deployer's code, whether the payee's forwarder is deployed, each token's `balanceOf` gas
+and its `decimals()`, each x402 token's transfer, each token's transfer as the forwarder makes
 it, the payee's holdings. Nothing is read on start; the chain is measured when it's first
 needed, and again once `measure_seconds` old (an hour) when next needed, so an idle relay reads
 nothing, and a fork or a token's upgrade goes unnoticed at most that long. The Worker keeps
 its measurements the same way for as long as a chain's object stays in memory; one that was
 evicted starts unmeasured, and measures when it's next needed.
 
-**Degrade, never die.** A token that can't be measured is suspended and the rest served; one
+**Degrade, never die.** A token that can't be measured is suspended and the rest served. So
+is one whose `decimals()` isn't the configuration's `decimals`: a token's decimals and symbol
+are configured, and the chain is read only to check them, since amounts expanded by the
+wrong decimals are wrong by orders of magnitude. One
 whose x402 transfer fails is taken without x402, and one whose transfer by the forwarder
 fails is taken, but not as a sponsorship's payment. A chain where the payee's forwarder isn't
 deployed takes no sponsorship and serves everything else: a call to an address without code

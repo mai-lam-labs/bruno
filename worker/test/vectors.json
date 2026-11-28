@@ -44,15 +44,47 @@
         "address": "0xc3475E492ee55F04b11298536E45D73235D8427D"
       }
     ],
+    "chains": {
+      "1": {
+        "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": {
+          "decimals": 6,
+          "symbol": "USDC"
+        },
+        "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca": {
+          "decimals": 18,
+          "symbol": "DAI"
+        }
+      },
+      "11155111": {
+        "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": {
+          "decimals": 8,
+          "symbol": "USDC"
+        },
+        "0xaB4ab7d1F57f556d9e7Ff0FFD8cb3413a8E3B8a4": {
+          "decimals": 6,
+          "symbol": "TKN"
+        }
+      }
+    },
     "routes": [
       {
         "segments": [
           "0xb6234456824e4913F30167C6fEaB623d23e1bA62"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": null,
-        "maxFee": {},
-        "endpoint": ""
+        "written": [],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {}
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {}
+          }
+        }
       },
       {
         "segments": [
@@ -60,9 +92,19 @@
           "verify"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": null,
-        "maxFee": {},
-        "endpoint": "verify"
+        "written": [],
+        "endpoint": "verify",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {}
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {}
+          }
+        }
       },
       {
         "segments": [
@@ -72,15 +114,32 @@
           "settle"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": [
-          "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca",
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+        "written": [
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56,0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca",
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:50000,0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca:40000"
         ],
-        "maxFee": {
-          "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca": "40000",
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "50000"
-        },
-        "endpoint": "settle"
+        "endpoint": "settle",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca",
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca": "40000",
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "50000"
+            }
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "50000"
+            }
+          }
+        }
       },
       {
         "segments": [
@@ -89,11 +148,25 @@
           "supported"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": null,
-        "maxFee": {
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "0"
-        },
-        "endpoint": "supported"
+        "written": [
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:0"
+        ],
+        "endpoint": "supported",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "0"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "0"
+            }
+          }
+        }
       },
       {
         "segments": [
@@ -102,13 +175,30 @@
           "tokens=0xFBFF9BD3FC22826E132F6F9DE31ED86CC17DBD56"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": [
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+        "written": [
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56",
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:1"
         ],
-        "maxFee": {
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1"
-        },
-        "endpoint": ""
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1"
+            }
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1"
+            }
+          }
+        }
       },
       {
         "segments": [
@@ -116,11 +206,25 @@
           "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": [
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+        "written": [
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
         ],
-        "maxFee": {},
-        "endpoint": ""
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {}
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {}
+          }
+        }
       },
       {
         "segments": [
@@ -128,11 +232,25 @@
           "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:115792089237316195423570985008687907853269984665640564039457584007913129639935"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": null,
-        "maxFee": {
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
-        },
-        "endpoint": ""
+        "written": [
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+            }
+          }
+        }
       },
       {
         "segments": [
@@ -140,11 +258,343 @@
           "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:007"
         ],
         "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-        "tokens": null,
-        "maxFee": {
-          "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "7"
-        },
-        "endpoint": ""
+        "written": [
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:7"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "7"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "7"
+            }
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56",
+          "max-fee=0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca:1"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56",
+          "max-fee=0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca:1"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca": "1"
+            }
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {}
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=USDC"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=USDC"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {}
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {}
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=usdc@sepolia,DAI@1"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=usdc@sepolia,DAI@ethereum"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca"
+            ],
+            "maxFee": {}
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {}
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=USDC:1.5"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=USDC:1.5"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1500000"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "150000000"
+            }
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=USDC:1.5,usdc@11155111:0.00000001,0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56@ethereum:7"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=USDC:1.5,usdc@sepolia:0.00000001,0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56@ethereum:7"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "7"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1"
+            }
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=DAI:0.000000000000000001,TKN:2.50"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=DAI:0.000000000000000001,TKN:2.50"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca": "1"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xaB4ab7d1F57f556d9e7Ff0FFD8cb3413a8E3B8a4": "2500000"
+            }
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:1.5,USDC:1.25"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:1.5,USDC:1.25"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1250000"
+            }
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "125000000"
+            }
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56,USDC",
+          "max-fee=USDC:010.0"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56,USDC",
+          "max-fee=USDC:10.0"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "10000000"
+            }
+          },
+          "11155111": {
+            "tokens": [
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56"
+            ],
+            "maxFee": {
+              "0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56": "1000000000"
+            }
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=NOPE"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=NOPE"
+        ],
+        "endpoint": "",
+        "refused": "tokens",
+        "on": {}
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=USDC@560048"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=USDC@hoodi"
+        ],
+        "endpoint": "",
+        "refused": "tokens",
+        "on": {}
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=DAI@sepolia"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "tokens=DAI@sepolia"
+        ],
+        "endpoint": "",
+        "refused": "tokens",
+        "on": {}
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=USDC:0.0000001"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=USDC:0.0000001"
+        ],
+        "endpoint": "",
+        "refused": "max-fee",
+        "on": {}
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=0x2D13ae4161eD2d17772C483AA6366E770838A23f:1.5"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=0x2D13ae4161eD2d17772C483AA6366E770838A23f:1.5"
+        ],
+        "endpoint": "",
+        "refused": "max-fee",
+        "on": {}
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=0x2D13ae4161eD2d17772C483AA6366E770838A23f:15"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=0x2D13ae4161eD2d17772C483AA6366E770838A23f:15"
+        ],
+        "endpoint": "",
+        "refused": null,
+        "on": {
+          "1": {
+            "tokens": null,
+            "maxFee": {}
+          },
+          "11155111": {
+            "tokens": null,
+            "maxFee": {}
+          }
+        }
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=TKN:115792089237316195423570985008687907853269984665640564039457584007913129639935.5"
+        ],
+        "payout": "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+        "written": [
+          "max-fee=TKN:115792089237316195423570985008687907853269984665640564039457584007913129639935.5"
+        ],
+        "endpoint": "",
+        "refused": "max-fee",
+        "on": {}
       }
     ],
     "refused": [
@@ -204,7 +654,39 @@
       {
         "segments": [
           "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=USDC,usdc"
+        ],
+        "field": "tokens",
+        "reason": "malformed"
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
           "tokens="
+        ],
+        "field": "tokens",
+        "reason": "malformed"
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=USDC@nowhere"
+        ],
+        "field": "tokens",
+        "reason": "malformed"
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=USDC@"
+        ],
+        "field": "tokens",
+        "reason": "malformed"
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "tokens=0x1234"
         ],
         "field": "tokens",
         "reason": "malformed"
@@ -236,7 +718,23 @@
       {
         "segments": [
           "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:1.5"
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:1."
+        ],
+        "field": "max-fee",
+        "reason": "malformed"
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:.5"
+        ],
+        "field": "max-fee",
+        "reason": "malformed"
+      },
+      {
+        "segments": [
+          "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
+          "max-fee=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56:1.5.0"
         ],
         "field": "max-fee",
         "reason": "malformed"
@@ -268,8 +766,7 @@
       {
         "segments": [
           "0xb6234456824e4913F30167C6fEaB623d23e1bA62",
-          "tokens=0xfBfF9bD3Fc22826E132f6f9dE31ed86Cc17DBd56",
-          "max-fee=0xF15bA4C3a8B5eDFa83Aee024e748Cd34635733Ca:1"
+          "max-fee=USDC@1:1,usdc@ethereum:2"
         ],
         "field": "max-fee",
         "reason": "malformed"

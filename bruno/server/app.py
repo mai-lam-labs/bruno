@@ -70,6 +70,7 @@ from .facilitator import (
     InvalidRouteError,
     RefusedError,
     Route,
+    denominations,
     relay_of,
     route_of,
     settle,
@@ -78,6 +79,7 @@ from .facilitator import (
     verify,
 )
 from .facilitator import info as facilitator_info
+from .facilitator import page as facilitator_page
 from .front import (
     CHAIN_PATTERN,
     ChainShown,
@@ -693,22 +695,29 @@ def create_app(
         what's wrong with it, if it's no route."""
         path = rest.strip("/")
         try:
-            return route_of(path.split("/") if path else [])
+            route = route_of(path.split("/") if path else [])
+            route.terms.check({c: denominations(relay) for c, relay in relays.items()})
         except InvalidRouteError as e:
             raise InvalidParamsError(e.field, e.refused) from e
+        return route
 
     @get("/x402/facilitator/{rest:path}", include_in_schema=False)
     async def get_facilitator(
+        request: Request[object, object, State],
         rest: Annotated[str, PathParameter()],
-    ) -> Response[SupportedResponse | FacilitatorInfo | ErrorBody]:
-        """The hosted x402 facilitator of a payout address: where its buyers pay, or x402's
-        /supported under it."""
+    ) -> Response[SupportedResponse | FacilitatorInfo | str | ErrorBody]:
+        """The hosted x402 facilitator of a payout address: where its buyers pay, as a page
+        for a browser, else JSON; or x402's /supported under it."""
         route = facilitator_route(rest)
         if route.endpoint == "supported":
             return Response(supported(relays))
         if route.endpoint:
             raise NotFoundException
-        return Response(facilitator_info(relays, route))
+        told = facilitator_info(relays, route)
+        if "text/html" in request.headers.get("accept", ""):
+            page = facilitator_page(_origin(request), route, told)
+            return Response(page, media_type=MediaType.HTML)
+        return Response(told)
 
     @post("/x402/facilitator/{rest:path}", include_in_schema=False, status_code=HTTP_200_OK)
     async def post_facilitator(

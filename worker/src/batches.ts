@@ -32,7 +32,8 @@ import {
   Simulation,
   simulations,
 } from "./simulation.ts";
-import { type Denomination, exists, monitor, survey } from "./maintenance.ts";
+import type { Denomination } from "./config.ts";
+import { exists, monitor, survey } from "./maintenance.ts";
 import { PriceError } from "./prices.ts";
 import { feeCeiling, type Pricing, UnsupportedError } from "./pricing.ts";
 import {

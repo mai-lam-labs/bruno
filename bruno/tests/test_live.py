@@ -349,11 +349,13 @@ SEPOLIA_ROUTER = to_checksum_address("0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E
 # its pool, by signed transfer too
 SEPOLIA_TOKENS = (
     TokenConfig(NATIVE_ASSET),
-    TokenConfig(SEPOLIA_WETH),
+    TokenConfig(SEPOLIA_WETH, symbol="WETH", decimals=18),
     TokenConfig(
         SEPOLIA_USDC,
         (Hop(PoolKind.UNISWAP_V3, SEPOLIA_USDC_POOL),),
         eip3009=SEPOLIA_USDC_DOMAIN,
+        symbol="USDC",
+        decimals=6,
     ),
 )
 X402_CALL_GAS = 50_000

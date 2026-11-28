@@ -1,12 +1,14 @@
 """The hosted x402 facilitator: a merchant's URL, `/x402/facilitator/<payout>/`, with x402
 v2's `/supported`, `/verify` and `/settle` under it. What a URL's path says: the payout
-address, the merchant's terms, each a `name=value` segment, and the endpoint asked for."""
+address, the merchant's terms, each a `name=value` segment, and the endpoint asked for; and
+the payout address's own page, for a browser."""
 
 import base64
 import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from html import escape
 
 import msgspec
 from eth_typing import ChecksumAddress, Hash32
@@ -16,6 +18,7 @@ from .. import jsonrpc
 from ..accounts import derive
 from ..chain import has_code, word_of
 from ..common import BrunoError
+from ..config import SYMBOL, Denomination
 from ..eip3009 import (
     ECDSA_BYTES,
     TransferAuthorization,
@@ -25,6 +28,7 @@ from ..eip3009 import (
 )
 from ..erc6492 import WrapperError
 from ..evm import EncodedCall
+from ..forks import NETWORK_EXPLORERS, NETWORK_NAMES
 from ..pricing import Payer, Quoted, QuotedCall
 from ..refusals import Refusal, Refused, refused
 from ..relay import NoCapacityError, Relay, UnderpaidError
@@ -33,6 +37,18 @@ from ..submission import InvalidSubmissionError, Submission, SubmittedCall
 from ..targets import boundable
 from ..tokens import balance_of_call
 from ..tracked import Finished, Status
+from .front import (
+    CHAIN_ID,
+    FACILITATOR,
+    GUIDE,
+    ICON,
+    LOGO,
+    OWN,
+    STYLE,
+    chain_id_of,
+    chain_path,
+)
+from .operations import DOCUMENTATION, TITLE, VERSION
 from .wire import (
     FacilitatorInfo,
     FacilitatorRequest,
@@ -40,6 +56,7 @@ from .wire import (
     SettleResponse,
     SupportedKind,
     SupportedResponse,
+    TokenTerms,
     VerifyResponse,
     hex_data,
 )
@@ -65,7 +82,8 @@ from .x402 import (
 # the endpoints under a facilitator URL; none is the payout address's own page
 ENDPOINTS = ("supported", "verify", "settle")
 _ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
-_AMOUNT = re.compile(r"[0-9]{1,78}")
+_AMOUNT = re.compile(r"([0-9]{1,78})(?:\.([0-9]{1,77}))?")
+_MAX_UINT256 = 2**256 - 1
 
 
 class InvalidRouteError(BrunoError):
@@ -81,10 +99,10 @@ class InvalidRouteError(BrunoError):
 
 @dataclass(frozen=True, slots=True)
 class Terms:
-    """A merchant's limits on what Bruno does for it, read from its facilitator URL: the
-    `tokens` taken (None: every token the relay takes by EIP-3009), and the most the fee may
-    be in a token, in its base units (`max_fee`: a token without one settles at whatever the
-    fee is)."""
+    """A merchant's limits on what Bruno does for it on one chain (its URL's terms, as they
+    mean there: WrittenTerms.on): the `tokens` taken (None: every token the relay takes by
+    EIP-3009), and the most the fee may be in a token, in its base units (`max_fee`: a token
+    without one settles at whatever the fee is)."""
 
     tokens: frozenset[ChecksumAddress] | None = None
     max_fee: Mapping[ChecksumAddress, int] = field(default_factory=dict)
@@ -100,22 +118,132 @@ class Terms:
 
 
 @dataclass(frozen=True, slots=True)
+class Named:
+    """A token as a facilitator URL's terms name it: by `token`, its address (checksummed) or
+    its symbol as written, on one `chain` (its id) or on any the relay serves. Written
+    `<token>[@<chain>]`, the chain by name or id, as ERC-681 writes one."""
+
+    token: str
+    chain: int | None = None
+
+    def names(self, chain_id: int, address: ChecksumAddress, symbol: str) -> bool:
+        """Whether this names the token at `address`, called `symbol`, on `chain_id`: a
+        symbol in any case. (No symbol reads as an address: a configuration refuses one.)"""
+        if self.chain is not None and self.chain != chain_id:
+            return False
+        return self.token == address or self.token.lower() == symbol.lower()
+
+    def written(self) -> str:
+        """As a URL writes it, its chain by name where it has one."""
+        return self.token if self.chain is None else f"{self.token}@{chain_path(self.chain)}"
+
+
+@dataclass(frozen=True, slots=True)
+class Cap:
+    """The most a fee may be, as a facilitator URL writes it: `digits` in the token's base
+    units, or, written with a decimal point, whole tokens with the last `places` of the
+    digits after the point (1.5 is 15 with one place)."""
+
+    digits: int
+    places: int | None = None
+
+    def base_units(self, decimals: int) -> int:
+        """The cap in the base units of a token with `decimals`, exactly: InvalidRouteError
+        if it has more decimal places than the token, or is more than an amount can be."""
+        if self.places is None:
+            return self.digits
+        units, lost = divmod(self.digits * 10**decimals, 10**self.places)
+        if lost:
+            raise InvalidRouteError("max-fee", "more decimal places than the token has")
+        if units > _MAX_UINT256:
+            raise InvalidRouteError("max-fee", "more than an amount can be")
+        return units
+
+    def written(self) -> str:
+        """As a URL writes it."""
+        if self.places is None:
+            return str(self.digits)
+        text = str(self.digits).rjust(self.places + 1, "0")
+        return f"{text[: -self.places]}.{text[-self.places :]}"
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenTerms:
+    """A merchant's limits as its facilitator URL writes them, for whichever chain a payment
+    is on: the `tokens` taken (None: every one), and the most the fee may be in a token
+    (`max_fee`). A URL names no chain, so a token named by its symbol, or a cap in whole
+    tokens, means what it does on the chain it's used on (`on`)."""
+
+    tokens: tuple[Named, ...] | None = None
+    max_fee: Mapping[Named, Cap] = field(default_factory=dict[Named, Cap])
+
+    def on(self, chain_id: int, denominations: Mapping[ChecksumAddress, Denomination]) -> Terms:
+        """The terms on `chain_id`, whose tokens are `denominations`: the tokens taken there,
+        and each one's cap in its base units. Of the caps that name a token, one naming the
+        chain is used before one that doesn't, and the least of several. InvalidRouteError
+        if a cap can't be written in a token's base units."""
+        tokens: frozenset[ChecksumAddress] | None = None
+        if self.tokens is not None:
+            tokens = frozenset(
+                address
+                for address, known in denominations.items()
+                if any(named.names(chain_id, address, known.symbol) for named in self.tokens)
+            )
+        max_fee: dict[ChecksumAddress, int] = {}
+        for address, known in denominations.items():
+            naming = [
+                (named, cap)
+                for named, cap in self.max_fee.items()
+                if named.names(chain_id, address, known.symbol)
+            ]
+            here = [cap for named, cap in naming if named.chain is not None]
+            caps = here or [cap for _, cap in naming]
+            if caps:
+                max_fee[address] = min(cap.base_units(known.decimals) for cap in caps)
+        return Terms(tokens, max_fee)
+
+    def check(self, chains: Mapping[int, Mapping[ChecksumAddress, Denomination]]) -> None:
+        """InvalidRouteError unless the terms mean something on the `chains` served, each
+        with its tokens: a chain named is one of them; a symbol is a token's on a chain it's
+        named for; a cap in whole tokens is for a token whose decimals are known, and can be
+        written in its base units wherever it applies."""
+        every = [("tokens", named, None) for named in self.tokens or ()]
+        every += [("max-fee", named, cap) for named, cap in self.max_fee.items()]
+        for term, named, cap in every:
+            if named.chain is not None and named.chain not in chains:
+                raise InvalidRouteError(term, "a chain that isn't served")
+            known = any(
+                named.names(chain_id, address, denomination.symbol)
+                for chain_id, tokens in chains.items()
+                for address, denomination in tokens.items()
+            )
+            if not known and not _ADDRESS.fullmatch(named.token):
+                raise InvalidRouteError(term, "a symbol that's no token's here")
+            if not known and cap is not None and cap.places is not None:
+                raise InvalidRouteError(term, "whole tokens of one whose decimals aren't known")
+        for chain_id, tokens in chains.items():
+            self.on(chain_id, tokens)
+
+
+@dataclass(frozen=True, slots=True)
 class Route:
     """What a facilitator URL's path names, after its prefix: the `payout` address, the
-    merchant's `terms`, and the `endpoint` asked for (one of ENDPOINTS; empty for the payout
-    address's own page)."""
+    merchant's `terms` as written, and the `endpoint` asked for (one of ENDPOINTS; empty for
+    the payout address's own page)."""
 
     payout: ChecksumAddress
-    terms: Terms
+    terms: WrittenTerms
     endpoint: str
 
 
 def route_of(segments: Sequence[str]) -> Route:
     """The route a facilitator URL's path `segments` name, each percent-decoded already: the
     payout address, then the terms, each `name=value` and each at most once, then the
-    endpoint, if any. `tokens=<a>,<b>` and `max-fee=<a>:<n>,<b>:<m>`, an address in any case
-    and an amount in decimal. InvalidRouteError for anything else: a term unknown or given
-    twice, a token twice in one, a cap for a token the terms don't take."""
+    endpoint, if any. `tokens=<token>,<token>` and `max-fee=<token>:<most>,<token>:<most>`:
+    a token by its address, in any case, or by its symbol, with `@<chain>` after it to name
+    it on one chain alone (a chain's name or id); the most in the token's base units, or
+    with a decimal point in whole tokens. InvalidRouteError for anything else: a term
+    unknown or given twice, a token named twice the same way in one."""
     if not segments:
         raise InvalidRouteError("payout", "missing: the payout address")
     payout = _address(segments[0], "payout")
@@ -133,28 +261,23 @@ def route_of(segments: Sequence[str]) -> Route:
         if name in given:
             raise InvalidRouteError(name, "given twice")
         given[name] = value
-    tokens: frozenset[ChecksumAddress] | None = None
-    max_fee: dict[ChecksumAddress, int] = {}
+    tokens: tuple[Named, ...] | None = None
+    max_fee: dict[Named, Cap] = {}
     for name, value in given.items():
         if name == "tokens":
-            taken = [_address(each, name) for each in value.split(",")]
-            if len(set(taken)) != len(taken):
+            tokens = tuple(_named(each, name) for each in value.split(","))
+            if len({_same(named) for named in tokens}) != len(tokens):
                 raise InvalidRouteError(name, "a token twice")
-            tokens = frozenset(taken)
         elif name == "max-fee":
             for each in value.split(","):
-                token, _, amount = each.partition(":")
-                capped = _address(token, name)
-                if capped in max_fee:
+                token, _, most = each.rpartition(":")
+                capped = _named(token, name)
+                if _same(capped) in {_same(named) for named in max_fee}:
                     raise InvalidRouteError(name, "a token twice")
-                if not _AMOUNT.fullmatch(amount) or int(amount) >= 2**256:
-                    raise InvalidRouteError(name, "an amount in the token's base units, decimal")
-                max_fee[capped] = int(amount)
+                max_fee[capped] = _cap(most, name)
         else:
             raise InvalidRouteError(name, "an unknown term")
-    if tokens is not None and not max_fee.keys() <= tokens:
-        raise InvalidRouteError("max-fee", "a token the terms don't take")
-    return Route(payout, Terms(tokens, max_fee), endpoint)
+    return Route(payout, WrittenTerms(tokens, max_fee), endpoint)
 
 
 def _address(text: str, field_: str) -> ChecksumAddress:
@@ -162,6 +285,38 @@ def _address(text: str, field_: str) -> ChecksumAddress:
     if not _ADDRESS.fullmatch(text):
         raise InvalidRouteError(field_, "an address")
     return to_checksum_address(text)
+
+
+def _named(text: str, field_: str) -> Named:
+    """The token `text` names, `<token>[@<chain>]`: InvalidRouteError naming `field_` if it
+    names none."""
+    token, at, chain = text.partition("@")
+    chain_id = chain_id_of(chain) if at else None
+    if at and chain_id is None:
+        raise InvalidRouteError(field_, "an unknown chain")
+    if _ADDRESS.fullmatch(token):
+        return Named(to_checksum_address(token), chain_id)
+    if not re.fullmatch(SYMBOL, token) or token.lower().startswith("0x"):
+        raise InvalidRouteError(field_, "a token: its address or its symbol")
+    return Named(token, chain_id)
+
+
+def _same(named: Named) -> tuple[str, int | None]:
+    """What two names of one token on one chain have in common, however each is cased."""
+    return named.token.lower(), named.chain
+
+
+def _cap(text: str, field_: str) -> Cap:
+    """The cap `text` writes: InvalidRouteError naming `field_` if it writes none."""
+    written = _AMOUNT.fullmatch(text)
+    if written is None:
+        raise InvalidRouteError(field_, "an amount: base units, or whole tokens with a point")
+    whole, part = written.group(1), written.group(2)
+    if part is None:
+        if int(whole) > _MAX_UINT256:
+            raise InvalidRouteError(field_, "more than an amount can be")
+        return Cap(int(whole))
+    return Cap(int(whole + part), len(part))
 
 
 # x402's extension this facilitator answers the merchant by (EXTENSION-RESPONSES): the fee
@@ -182,7 +337,6 @@ PAYMENT_UNDER_FEE = "bruno_payment_under_fee"
 NOT_INCLUDED = "bruno_not_included"
 # the reference facilitator's code for a payer that's a smart wallet not deployed yet
 UNDEPLOYED_SMART_WALLET = "invalid_exact_evm_payload_undeployed_smart_wallet"
-_MAX_UINT256 = 2**256 - 1
 
 
 class RefusedError(BrunoError):
@@ -240,16 +394,126 @@ def supported(relays: Mapping[int, Relay]) -> SupportedResponse:
     )
 
 
+def denominations(relay: Relay) -> dict[ChecksumAddress, Denomination]:
+    """Each of `relay`'s tokens' decimals and symbol, as its chain is configured."""
+    return {token.address: token.denomination for token in relay.config.tokens}
+
+
+def settles(relay: Relay, token: ChecksumAddress) -> bool:
+    """Whether `relay` settles payments in `token`: one it takes over x402, whose key-signed
+    transfer it bounds."""
+    key_signed = EncodedCall(token, quoted_calldata(None))
+    return token in relay.domains and boundable(relay.chain.chain_id, key_signed)
+
+
 def info(relays: Mapping[int, Relay], route: Route) -> FacilitatorInfo:
-    """Where `route`'s payout address is paid, on each chain that takes x402."""
+    """Where `route`'s payout address is paid, and the tokens its URL takes with each one's
+    cap, on each chain that takes x402."""
+    taking = {chain_id: relay for chain_id, relay in relays.items() if relay.domains}
+    tokens: dict[str, tuple[TokenTerms, ...]] = {}
+    for chain_id, relay in taking.items():
+        known = denominations(relay)
+        terms = route.terms.on(chain_id, known)
+        tokens[network(chain_id)] = tuple(
+            TokenTerms(
+                token,
+                known[token].symbol,
+                known[token].decimals,
+                None if token not in terms.max_fee else str(terms.max_fee[token]),
+            )
+            for token in relay.domains
+            if settles(relay, token) and terms.takes(token)
+        )
     return FacilitatorInfo(
         payout=route.payout,
         pay_to={
             network(chain_id): relay.receipt_account(route.payout).address
-            for chain_id, relay in relays.items()
-            if relay.domains
+            for chain_id, relay in taking.items()
         },
+        tokens=tokens,
     )
+
+
+def page(origin: str, route: Route, info: FacilitatorInfo) -> str:
+    """The page of a payout address's x402 facilitator, for a browser: its URL with `route`'s
+    terms written one way, where its buyers pay on each chain and the tokens the URL takes
+    there with each one's cap (`info`), each address linked to the chain's explorer if it
+    has one."""
+    base = f"{origin}/x402/facilitator/{route.payout}"
+    receipts = "\n".join(
+        f"<tr><td>{escape(_network_name(named))}</td><td><code>{escape(named)}</code></td>"
+        f"<td>{_explored(named, receipt)}</td></tr>"
+        for named, receipt in info.pay_to.items()
+    )
+    taken = "\n".join(
+        f"<tr><td>{escape(_network_name(named))}</td>"
+        f"<td>{_explored(named, each.token, escape(each.symbol))}</td>"
+        f"<td>{_cap_shown(each)}</td></tr>"
+        for named, tokens in info.tokens.items()
+        for each in tokens
+    )
+    return FACILITATOR.substitute(
+        title=escape(TITLE),
+        version=escape(VERSION),
+        style=STYLE,
+        logo=escape(DOCUMENTATION + LOGO),
+        icon=escape(DOCUMENTATION + ICON),
+        origin=escape(origin),
+        payout=escape(route.payout),
+        url=escape("".join(f"{part}/" for part in [base, *terms_segments(route.terms)])),
+        base=escape(base),
+        receipts=receipts,
+        taken=taken,
+        guide=escape(DOCUMENTATION + GUIDE),
+        own=escape(DOCUMENTATION + OWN),
+    )
+
+
+def terms_segments(terms: WrittenTerms) -> list[str]:
+    """`terms` as a facilitator URL's path segments, written one way: `tokens`, then
+    `max-fee`, each only if given, an address checksummed and a chain by its name."""
+    segments: list[str] = []
+    if terms.tokens is not None:
+        segments.append("tokens=" + ",".join(named.written() for named in terms.tokens))
+    if terms.max_fee:
+        caps = (f"{named.written()}:{cap.written()}" for named, cap in terms.max_fee.items())
+        segments.append("max-fee=" + ",".join(caps))
+    return segments
+
+
+def _cap_shown(taken: TokenTerms) -> str:
+    """The most the fee may be in a token the URL takes, in whole tokens and in base units:
+    or that there's no cap."""
+    if taken.max_fee is None:
+        return "no cap"
+    units = int(taken.max_fee)
+    whole, part = divmod(units, 10**taken.decimals)
+    fraction = str(part).rjust(taken.decimals, "0").rstrip("0") if taken.decimals else ""
+    decimal = f"{whole}.{fraction}" if fraction else str(whole)
+    return f"{decimal} {escape(taken.symbol)} (<code>{units}</code> in its smallest unit)"
+
+
+def _chain_of(named: str) -> int | None:
+    """The chain a CAIP-2 network `named` so is, if it's an EIP-155 one."""
+    namespace, _, reference = named.partition(":")
+    return int(reference) if namespace == "eip155" and CHAIN_ID.fullmatch(reference) else None
+
+
+def _network_name(named: str) -> str:
+    """The name of the chain a CAIP-2 network `named` so is, if it has one: else nothing."""
+    chain_id = _chain_of(named)
+    return "" if chain_id is None else NETWORK_NAMES.get(chain_id, "")
+
+
+def _explored(named: str, address: str, shown: str | None = None) -> str:
+    """An address, in full unless it's to be `shown` another way, linked to the explorer of
+    the chain `named`, if it has one."""
+    shown = f"<code>{escape(address)}</code>" if shown is None else shown
+    chain_id = _chain_of(named)
+    explorer = None if chain_id is None else NETWORK_EXPLORERS.get(chain_id)
+    if explorer is None:
+        return shown
+    return f'<a href="{escape(explorer)}/address/{escape(address)}">{shown}</a>'
 
 
 def relay_of(relays: Mapping[int, Relay], request: FacilitatorRequest) -> Relay:
@@ -285,13 +549,13 @@ async def settlement(relay: Relay, route: Route, request: FacilitatorRequest) ->
         raise RefusedError(INVALID_NETWORK)
     token = to_checksum_address(required.asset)
     chain_id = relay.chain.chain_id
-    # taken by the relay over x402, at a gas it bounds, and by the merchant's terms
-    key_signed = EncodedCall(token, quoted_calldata(None))
+    # taken by the relay over x402, at a gas it bounds, and by the merchant's terms, as they
+    # mean on this chain
+    terms = route.terms.on(chain_id, denominations(relay))
     if (
-        token not in relay.domains
-        or to_checksum_address(accepted.asset) != token
-        or not boundable(chain_id, key_signed)
-        or not route.terms.takes(token)
+        to_checksum_address(accepted.asset) != token
+        or not settles(relay, token)
+        or not terms.takes(token)
     ):
         raise RefusedError(ASSET_NOT_ACCEPTED)
     extra = required.extra
@@ -354,7 +618,7 @@ async def settlement(relay: Relay, route: Route, request: FacilitatorRequest) ->
     split = Split(token, transfer.value, quote.amount, kept)
     if split.payout <= 0:
         raise RefusedError(PAYMENT_UNDER_FEE)
-    if not route.terms.allows(token, split.fee):
+    if not terms.allows(token, split.fee):
         raise RefusedError(FEE_OVER_MAX)
     latest = await relay.measuring.latest()
     lasting = (deadline - latest.number + _LATE_SLOTS) * relay.chain.slot

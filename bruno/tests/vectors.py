@@ -39,7 +39,7 @@ from bruno.chain import (
     object_of,
     risen_base_fee,
 )
-from bruno.config import Eip712Domain, PoolKind
+from bruno.config import Denomination, Eip712Domain, PoolKind
 from bruno.datafee import DataFee
 from bruno.deployer import (
     DEPLOYER,
@@ -97,7 +97,7 @@ from bruno.runner import (
     estimating_runner,
     in_call_runner,
 )
-from bruno.server.facilitator import InvalidRouteError, route_of
+from bruno.server.facilitator import InvalidRouteError, route_of, terms_segments
 from bruno.server.front import qr
 from bruno.server.wire import MAX_SIGNATURE_BYTES
 from bruno.server.x402 import MalformedPaymentError, params_of, payload_of
@@ -1626,8 +1626,10 @@ def facilitator_vectors() -> dict[str, object]:
     """The hosted facilitator's receipt wallets (receipt.py): two floats' roots, and each of
     three payout addresses' key and address under them. And its URLs' paths
     (server/facilitator.route_of), as segments: those that name a route, with the payout
-    address, the terms and the endpoint read from each, and those that don't, with the part
-    refused."""
+    address, the terms as they're written one way and the endpoint read from each, then what
+    the terms mean on each of two chains (the same address a token of other decimals on
+    each) or the term refused once the chains are known; and those that name none, with the
+    part refused."""
     floats = (keccak(text="a float"), keccak(text="another float"))
     payouts = [address(f"payout {i}") for i in range(3)]
     receipts = [
@@ -1642,7 +1644,13 @@ def facilitator_vectors() -> dict[str, object]:
         for payout in payouts
     ]
     payout, a, b = payouts[0], address("a token"), address("another token")
+    unknown = address("a token no chain has")
     most = 2**256 - 1
+    # the chains the terms are read on: one address with other decimals on each
+    chains = {
+        1: {a: Denomination(6, "USDC"), b: Denomination(18, "DAI")},
+        11_155_111: {a: Denomination(8, "USDC"), address("a third token"): Denomination(6, "TKN")},
+    }
     named: list[list[str]] = [
         [payout],
         [payout, "verify"],
@@ -1652,6 +1660,22 @@ def facilitator_vectors() -> dict[str, object]:
         [payout, f"tokens={a}"],
         [payout, f"max-fee={a}:{most}"],
         [payout, f"max-fee={a}:007"],
+        [payout, f"tokens={a}", f"max-fee={b}:1"],
+        [payout, "tokens=USDC"],
+        [payout, "tokens=usdc@sepolia,DAI@1"],
+        [payout, "max-fee=USDC:1.5"],
+        [payout, f"max-fee=USDC:1.5,usdc@11155111:0.00000001,{a}@ethereum:7"],
+        [payout, "max-fee=DAI:0.000000000000000001,TKN:2.50"],
+        [payout, f"max-fee={a}:1.5,USDC:1.25"],
+        [payout, f"tokens={a},USDC", "max-fee=USDC:010.0"],
+        # read, and refused once the chains are known
+        [payout, "tokens=NOPE"],
+        [payout, "tokens=USDC@560048"],
+        [payout, "tokens=DAI@sepolia"],
+        [payout, "max-fee=USDC:0.0000001"],
+        [payout, f"max-fee={unknown}:1.5"],
+        [payout, f"max-fee={unknown}:15"],
+        [payout, f"max-fee=TKN:{most}.5"],
     ]
     not_named: list[list[str]] = [
         [],
@@ -1661,15 +1685,21 @@ def facilitator_vectors() -> dict[str, object]:
         [payout, "verify", f"tokens={a}"],
         [payout, f"tokens={a}", f"tokens={b}"],
         [payout, f"tokens={a},{a.lower()}"],
+        [payout, "tokens=USDC,usdc"],
         [payout, "tokens="],
+        [payout, "tokens=USDC@nowhere"],
+        [payout, "tokens=USDC@"],
+        [payout, "tokens=0x1234"],
         [payout, f"max-fee={a}"],
         [payout, f"max-fee={a}:"],
         [payout, f"max-fee={a}:-1"],
-        [payout, f"max-fee={a}:1.5"],
+        [payout, f"max-fee={a}:1."],
+        [payout, f"max-fee={a}:.5"],
+        [payout, f"max-fee={a}:1.5.0"],
         [payout, f"max-fee={a}:0x10"],
         [payout, f"max-fee={a}:{most + 1}"],
         [payout, f"max-fee={a}:1,{a}:2"],
-        [payout, f"tokens={a}", f"max-fee={b}:1"],
+        [payout, "max-fee=USDC@1:1,usdc@ethereum:2"],
         [payout, f"fee={a}:1"],
         [payout, "=x"],
         [payout, f"Tokens={a}"],
@@ -1677,14 +1707,28 @@ def facilitator_vectors() -> dict[str, object]:
     routes: list[dict[str, object]] = []
     for segments in named:
         route = route_of(segments)
-        tokens = None if route.terms.tokens is None else sorted(route.terms.tokens)
+        terms = route.terms
+        refused: str | None = None
+        on: dict[str, object] = {}
+        try:
+            terms.check(chains)
+        except InvalidRouteError as e:
+            refused = e.field
+        else:
+            for chain_id, tokens in chains.items():
+                here = terms.on(chain_id, tokens)
+                on[str(chain_id)] = {
+                    "tokens": None if here.tokens is None else sorted(here.tokens),
+                    "maxFee": {t: str(m) for t, m in sorted(here.max_fee.items())},
+                }
         routes.append(
             {
                 "segments": segments,
                 "payout": route.payout,
-                "tokens": tokens,
-                "maxFee": {token: str(most) for token, most in sorted(route.terms.max_fee.items())},
+                "written": terms_segments(terms),
                 "endpoint": route.endpoint,
+                "refused": refused,
+                "on": on,
             }
         )
     refused_as: list[dict[str, object]] = []
@@ -1695,7 +1739,11 @@ def facilitator_vectors() -> dict[str, object]:
             refused_as.append({"segments": segments, "field": e.field, "reason": e.refused.refusal})
         else:
             raise AssertionError(f"{segments}: a route, where it's to be refused")
-    return {"receipts": receipts, "routes": routes, "refused": refused_as}
+    tables = {
+        str(c): {t: {"decimals": d.decimals, "symbol": d.symbol} for t, d in ts.items()}
+        for c, ts in chains.items()
+    }
+    return {"receipts": receipts, "chains": tables, "routes": routes, "refused": refused_as}
 
 
 def vectors() -> dict[str, object]:

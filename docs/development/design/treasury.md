@@ -55,7 +55,8 @@ concurrency accounts, the payee and the payee's forwarder (each address linked t
 network's explorer, with its balance, and its nonce for all but the forwarder), and what the
 payee and the forwarder hold of each token, all as of the block they were last read at; and the treasury's last run: only its own figures (the target and reserve, how many
 transactions of `max_gas` the float covered) and what it did, at its block. Viewing it reads
-nothing from the chain. Every batch reads the float and the accounts it's about to
+nothing from the chain. The page doesn't carry these tables: its script makes them from the
+root's JSON when the section is opened, so a visit that doesn't open it is a small page. Every batch reads the float and the accounts it's about to
 map submissions onto, and the payee, the forwarder and their tokens are added to that request
 for the page. What the forwarder holds of each token is read for the page alone, so a token
 that doesn't answer for it is left off the page and stops neither a batch nor a run. Each treasury run reads them too; the later read wins. An

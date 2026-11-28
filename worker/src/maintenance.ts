@@ -4,6 +4,7 @@
  * shows of them.
  */
 
+import type { Denomination } from "./config.ts";
 import { derive } from "./accounts.ts";
 import { type Chain, ChainError, quantity, wordOf } from "./chain.ts";
 import { type Answer, JsonRpcError, resultOf } from "./jsonrpc.ts";
@@ -48,12 +49,6 @@ export async function monitor(
     balance: quantity(answers[2 * i]),
     nonce: Number(quantity(answers[2 * i + 1])),
   }));
-}
-
-/** A token's decimals and symbol: how its amounts are written. */
-export interface Denomination {
-  readonly decimals: number;
-  readonly symbol: string;
 }
 
 /** What an account holds of a token, and the token's decimals and symbol: ETH's as ERC-7528's

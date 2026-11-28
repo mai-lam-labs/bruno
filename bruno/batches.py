@@ -38,12 +38,12 @@ from .chain import (
     receipt_of,
 )
 from .common import BrunoError
-from .config import ChainConfig
+from .config import ChainConfig, Denomination
 from .deployer import runner_salt, salt_key
 from .evm import NATIVE_ASSET
 from .forks import GasSchedule
 from .jsonrpc import Answer, Call, JsonRpcError, result_of
-from .maintenance import Denomination, monitor, survey
+from .maintenance import monitor, survey
 from .measurements import (
     Measurements,
     Measuring,

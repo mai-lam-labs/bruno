@@ -64,7 +64,13 @@ import {
   proofOf,
   sponsored as sponsoredDraft,
 } from "../src/plan.ts";
-import { InvalidRouteError, routeOf } from "../src/facilitator.ts";
+import {
+  checkTerms,
+  InvalidRouteError,
+  routeOf,
+  termsOn,
+  termsSegments,
+} from "../src/facilitator.ts";
 import { CODE_HASH, MULTICALL3, OWN_GAS } from "../src/multicall.ts";
 import { receiptAccount, receiptKey, receiptRoot } from "../src/receipt.ts";
 import { revertReason } from "../src/reverts.ts";
@@ -167,12 +173,14 @@ export interface Vectors {
   }[];
   facilitator: {
     receipts: { float: string; root: string; payout: string; key: string; address: string }[];
+    chains: Record<string, Record<string, { decimals: number; symbol: string }>>;
     routes: {
       segments: string[];
       payout: string;
-      tokens: string[] | null;
-      maxFee: Record<string, string>;
+      written: string[];
       endpoint: string;
+      refused: string | null;
+      on: Record<string, { tokens: string[] | null; maxFee: Record<string, string> }>;
     }[];
     refused: { segments: string[]; field: string; reason: string }[];
   };
@@ -559,6 +567,12 @@ Deno.test("forwarder: code, address, calls and its own gas", () => {
 
 Deno.test("the facilitator: receipt wallets, and what its URLs' paths name or don't", () => {
   const { receipts, routes, refused } = vectors.facilitator;
+  const chains = new Map(
+    Object.entries(vectors.facilitator.chains).map(([chainId, tokens]) => [
+      Number(chainId),
+      new Map(Object.entries(tokens).map(([token, stated]) => [checksum(token), stated])),
+    ]),
+  );
   for (const v of receipts) {
     const root = receiptRoot(signer(bytes(v.float as Hex)));
     const payout = checksum(v.payout);
@@ -571,16 +585,25 @@ Deno.test("the facilitator: receipt wallets, and what its URLs' paths name or do
     const what = v.segments.join("/");
     assertEquals(route.payout, checksum(v.payout), what);
     assertEquals(route.endpoint, v.endpoint, what);
-    assertEquals(
-      route.terms.tokens === null ? null : [...route.terms.tokens].sort(),
-      v.tokens === null ? null : v.tokens.map(checksum).sort(),
-      what,
-    );
-    assertEquals(
-      Object.fromEntries([...route.terms.maxFee].map(([token, most]) => [token, `${most}`])),
-      Object.fromEntries(Object.entries(v.maxFee).map(([token, most]) => [checksum(token), most])),
-      what,
-    );
+    assertEquals(termsSegments(route.terms), v.written, what);
+    // what the terms mean on each chain, or the term refused once the chains are known
+    if (v.refused !== null) {
+      const e = assertThrows(() => checkTerms(route.terms, chains), InvalidRouteError, undefined);
+      assertEquals(e.field, v.refused, what);
+      continue;
+    }
+    checkTerms(route.terms, chains);
+    for (const [chainId, tokens] of chains) {
+      const here = termsOn(route.terms, chainId, tokens);
+      assertEquals(
+        {
+          tokens: here.tokens === null ? null : [...here.tokens].sort(),
+          maxFee: Object.fromEntries([...here.maxFee].sort().map(([t, most]) => [t, `${most}`])),
+        },
+        v.on[String(chainId)],
+        `${what} on ${chainId}`,
+      );
+    }
   }
   for (const v of refused) {
     const e = assertThrows(() => routeOf(v.segments), InvalidRouteError, undefined);
