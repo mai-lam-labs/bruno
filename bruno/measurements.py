@@ -1,12 +1,12 @@
 """What the relay knows of a chain by measuring it, never by assuming it: the nodes' chain id,
-the fork in force, whether the deployer is there, whether it's an OP-stack chain (its fee
+the fork in force, whether the deployer and Multicall3 are there, whether it's an OP-stack chain (its fee
 oracle's code) whose fees beyond gas our formulas give, and each token's gas, decimals and
 symbol, and whether the payee holds some of each token. One batch (and, on an OP-stack chain, one
 more at its block), taken again once it's an hour old.
 
 Anything that fails takes out only what depends on it: a token that can't be measured is
 suspended, the rest served; a chain whose nodes are another chain, whose fork no schedule
-matches, or whose deployer is missing is unavailable, nothing sent on it."""
+matches, or whose deployer or Multicall3 is missing is unavailable, nothing sent on it."""
 
 import asyncio
 import logging
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 import httpx
 from eth_typing import ChecksumAddress
+from eth_utils.crypto import keccak
 
 from . import datafee, forks
 from .chain import (
@@ -24,7 +25,6 @@ from .chain import (
     ChainError,
     Latest,
     code_of,
-    data_of,
     empty_call,
     has_code,
     quantity,
@@ -32,7 +32,7 @@ from .chain import (
     word_of,
 )
 from .common import BrunoError
-from .config import ChainConfig, Eip712Domain
+from .config import ETH, ChainConfig, Eip712Domain
 from .deployer import DEPLOYER, RUNTIME
 from .eip3009 import measured as measured_transfer
 from .eip3009 import measuring as measuring_transfer
@@ -42,9 +42,11 @@ from .forwarder import measured as measured_forward
 from .forwarder import measuring as measuring_forward
 from .jsonrpc import Answer, Call, JsonRpcError, result_of
 from .maintenance import AccountsStatus
+from .multicall import CODE_HASH as MULTICALL3_CODE_HASH
+from .multicall import MULTICALL3
 from .refusals import Category, Refusal, Refused, Wording, message, refused
 from .runner import Erc20
-from .tokens import balance_of_call, decimals_call, erc20, symbol_call, symbol_of
+from .tokens import balance_of_call, decimals_call, erc20
 from .tokens import measuring as measuring_balance
 from .units import Millis, Seconds
 
@@ -77,7 +79,7 @@ class Unavailable:
 
 
 class UnavailableError(BrunoError):
-    """The chain can't be served now: its nodes, its fork or its deployer aren't what the relay
+    """The chain can't be served now: its nodes, its fork, its deployer or Multicall3 aren't what the relay
     needs (measurements), or it hasn't been measured yet; why (`reason`), and its details for
     people."""
 
@@ -91,16 +93,17 @@ class UnavailableError(BrunoError):
 
 
 # where the tokens' answers start in measure's batch: after the chain id, the block, the empty
-# call, the deployer's code, the fee oracle's and the payee's forwarder's; the batch's last answer
-# is eth_simulateV1's
-_TOKENS = 6
+# call, the deployer's code, the fee oracle's, the payee's forwarder's and Multicall3's; the
+# batch's last answer is eth_simulateV1's
+_TOKENS = 7
 
 
 @dataclass(frozen=True, slots=True)
 class Measurements:
     """A chain as measured at `block`: its fork's schedule, each
     token's measured gas (None for ETH, read with BALANCE; an x402 token's transfer gas with
-    it, and its transfer by the payee's forwarder), decimals and symbol, which tokens the
+    it, and its transfer by the payee's forwarder), its decimals and symbol as configured (a
+    token's decimals checked against its own decimals()), which tokens the
     payee holds some of, and whether the payee's account is yet to be created (`payee_new`: it
     holds no ETH, so ETH forwarded to it may create it); each token suspended
     and why, and each taken without x402 and why; whether it's an OP-stack chain (a data fee
@@ -160,9 +163,9 @@ async def measure(
             Call("eth_getCode", [DEPLOYER, "latest"]),
             Call("eth_getCode", [datafee.GAS_PRICE_ORACLE, "latest"]),
             Call("eth_getCode", [forwarder, "latest"]),
+            Call("eth_getCode", [MULTICALL3, "latest"]),
             *(measuring_balance(t, payee) for t in erc20s),
             *(decimals_call(t) for t in erc20s),
-            *(symbol_call(t) for t in erc20s),
             *(call for call, _ in transfers),
             *(balance_of_call(t, payee) for t in erc20s),
             *(call for call, _ in forwards),
@@ -188,13 +191,17 @@ async def measure(
         unavailable = Unavailable(refused(Refusal.UNKNOWN_FORK, gas=empty_call_gas))
     elif deployer != RUNTIME:
         unavailable = Unavailable(refused(Refusal.NO_DEPLOYER, deployer=DEPLOYER))
+    elif keccak(code_of(result_of(answers[6]))) != MULTICALL3_CODE_HASH:
+        # calls grouped through an address without its code would be sent and not made
+        unavailable = Unavailable(refused(Refusal.NO_MULTICALL3, multicall3=MULTICALL3))
     elif not _simulates(chain, answers[-1]):
         unavailable = Unavailable(refused(Refusal.NO_SIMULATION))
     elif op_stack and not await _data_fee_known(chain, block):
         unavailable = Unavailable(refused(Refusal.UNKNOWN_FEE_FORMULA))
     tokens: dict[ChecksumAddress, Erc20 | None] = {NATIVE_ASSET: None}
-    decimals = {NATIVE_ASSET: 18}
-    symbols = {NATIVE_ASSET: "ETH"}
+    stated = {t.address: t.denomination for t in config.tokens}
+    decimals = {NATIVE_ASSET: ETH.decimals}
+    symbols = {NATIVE_ASSET: ETH.symbol}
     suspended: dict[ChecksumAddress, str] = {}
     without_x402: dict[ChecksumAddress, str] = {}
     payee_holds: set[ChecksumAddress] = set()
@@ -204,13 +211,30 @@ async def measure(
         for i, token in enumerate(erc20s):
             try:
                 tokens[token] = erc20(token, payee, _int(answers[_TOKENS + i]), schedule)
-                decimals[token] = _int(answers[_TOKENS + n + i])
-                symbols[token] = symbol_of(data_of(result_of(answers[_TOKENS + 2 * n + i])))
+                read = _int(answers[_TOKENS + n + i])
             except (JsonRpcError, ChainError, ValueError) as e:
                 logger.warning("chain %d: %s unmeasured: %s", chain.chain_id, token, e)
-                suspended[token] = "its balanceOf, decimals() or symbol() didn't measure"
+                suspended[token] = "its balanceOf or decimals() didn't measure"
                 tokens.pop(token, None)
-        at = _TOKENS + 3 * n
+                continue
+            # its decimals and symbol are the configuration's. The chain's decimals() only
+            # checks them: a token configured with another's is suspended, its amounts unknown
+            if read != stated[token].decimals:
+                logger.warning(
+                    "chain %d: %s has %d decimals, not the %d configured",
+                    chain.chain_id,
+                    token,
+                    read,
+                    stated[token].decimals,
+                )
+                suspended[token] = (
+                    f"its decimals() is {read}, not the {stated[token].decimals} configured"
+                )
+                tokens.pop(token, None)
+                continue
+            decimals[token] = read
+            symbols[token] = stated[token].symbol
+        at = _TOKENS + 2 * n
         for i, (token, (_, data)) in enumerate(zip(domains, transfers, strict=True)):
             current = tokens.get(token)
             if current is None:

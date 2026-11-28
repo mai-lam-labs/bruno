@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x402 facilitator of $payout</title>
+<link rel="icon" type="image/png" href="$icon">
+<style>
+$style</style>
+</head>
+<body>
+<header>
+<a href="$origin/"><img src="$logo" alt="Bruno"></a>
+<div>
+<h1>x402 facilitator</h1>
+<p>of <code>$payout</code></p>
+</div>
+</header>
+<p>This is the x402 facilitator of the address above, on <a href="$origin/">$title</a>. Payments
+your buyers make over x402 are settled to it, less Bruno's fee. There's nothing to sign up for
+and no ETH to hold.</p>
+<h2>Your facilitator URL</h2>
+<pre>$url</pre>
+<p>Give it to your x402 server as its facilitator. It answers x402 v2's <code>/supported</code>,
+<code>/verify</code> and <code>/settle</code>.</p>
+<h2>Where your buyers pay</h2>
+<p>Put the receipt address in your payment requirements' <code>payTo</code>, not the address you
+want paid. A payment to any other address is refused.</p>
+<div class="wide"><table>
+<tr><th>Network</th><th>As x402 names it</th><th>Receipt address (<code>payTo</code>)</th></tr>
+$receipts
+</table></div>
+<p>Everything else is an ordinary <code>exact</code> requirement: the token as <code>asset</code>,
+the price as <code>amount</code>, and the token's EIP-712 name and version in <code>extra</code>.
+The token is one this relay takes over x402, by EIP-3009.</p>
+<h2>What this URL takes</h2>
+<div class="wide"><table>
+<tr><th>Network</th><th>Token</th><th>The most the fee may be</th></tr>
+$taken
+</table></div>
+<p>You limit that with terms: parts of the URL's path, after the address. The receipt addresses
+stay the same whatever the terms.</p>
+<pre>$base/tokens=USDC/max-fee=USDC:0.25/</pre>
+<ul>
+<li><code>tokens</code>: the tokens you take, each by its symbol or its address, several with
+commas between. A payment in any other is refused.</li>
+<li><code>max-fee</code>: the most the fee may be in a token, as <code>token:amount</code>. An
+amount with a decimal point is in whole tokens (<code>USDC:0.25</code>); without one it's in the
+token's smallest unit (<code>USDC:250000</code>). A payment whose fee would be more isn't
+settled.</li>
+<li>Add <code>@</code> and a chain to a token to mean it on that chain alone, by the chain's name
+or id (<code>USDC@sepolia:50</code>). It's used there before a cap that names no chain.</li>
+</ul>
+<h2>The fee</h2>
+<p>The fee is what the settlement's gas costs when it's made, in the token paid, with Bruno's
+margin. It moves with the chain's gas price and is about the same whatever the payment's size.
+Your server is told it with each answer, in the <code>EXTENSION-RESPONSES</code> header, which
+x402 keeps from the buyer.</p>
+<h2>More</h2>
+<ul>
+<li><a href="$guide">Accepting x402 payments</a>: a whole merchant on x402's own server, what a
+payment becomes on chain, and what each refusal means</li>
+<li><a href="$own">Your own x402 facilitator</a>: be paid into a wallet whose key only you hold,
+with Bruno sending for you</li>
+<li><a href="$origin/">$title</a>: the relay, its chains and its documents</li>
+</ul>
+<footer>Version $version. Bruno is a <a href="https://mailam.app">Mai Làm Labs</a> project.</footer>
+</body>
+</html>

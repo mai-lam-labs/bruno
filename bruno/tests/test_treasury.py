@@ -5,14 +5,12 @@ and the conversion is worth it, the payee keeping its reserve, and the root show
 from math import ceil
 
 import httpx
-import msgspec
 
 from bruno.chain import lasting_fees, market_tip
 from bruno.config import PoolKind
 from bruno.forks import GasSchedule
 from bruno.forwarder import forwarder_of
 from bruno.router import Step, swap_calldata
-from bruno.server.front import IndexResult, page
 from bruno.tests.funds import (
     a_gwei_base_fee,
     a_transaction,
@@ -21,7 +19,6 @@ from bruno.tests.funds import (
     treasury_entry,
     weth_dust,
 )
-from bruno.tests.interface import origin
 from bruno.tests.localchain import SWAP_ROUTER, TEST_FLOAT, USDC, USDT, WETH, LocalChain
 from bruno.tests.served import Served
 from bruno.treasury import BUNDLE_BLOCKS, GAS_HEADROOM
@@ -44,8 +41,6 @@ async def test_treasury_forwards_the_payees_eth(chain: LocalChain, served: Serve
     assert await chain.eth_balance(TEST_FLOAT.address) == int(entry["target"], 16) > 0
     assert await chain.eth_balance(served.payee) >= int(entry["reserve"], 16)
     root = (await served.http.get("/")).json()
-    browsed = (await served.http.get("/", headers={"accept": "text/html"})).text
-    assert "<h2>Treasury</h2>" in browsed
     # the treasury's read is the accounts' latest: the root shows it
     status = root["chains"][0]["accountsStatus"]
     assert status["floatBalance"] == "0x0"
@@ -53,7 +48,6 @@ async def test_treasury_forwards_the_payees_eth(chain: LocalChain, served: Serve
     assert len(status["balances"]) == len(status["nonces"]) == 2
     # each token by its own symbol(), as measured
     assert [h["symbol"] for h in status["payeeTokens"]] == ["USDC", "USDT", "WETH"]
-    assert browsed == page(origin(served), msgspec.convert(root, IndexResult))
 
 
 async def test_a_malformed_balance_is_the_nodes_failure(chain: LocalChain, served: Served) -> None:
@@ -88,7 +82,6 @@ async def test_the_root_shows_every_balance_as_last_read(chain: LocalChain, serv
     await served.builder.build_block()
     await served.treasury()  # reads again: the float at its target, nothing to send
     root = (await served.http.get("/")).json()
-    browsed = (await served.http.get("/", headers={"accept": "text/html"})).text
 
     (entry,) = root["chains"]
     status = entry["accountsStatus"]
@@ -105,8 +98,6 @@ async def test_the_root_shows_every_balance_as_last_read(chain: LocalChain, serv
     # the run's own figures (spendADay once a run has measured spend), none of the payee's
     assert {"at", "block", "target", "reserve", "covers", "outcome"} <= set(entry["treasury"])
     assert not any(key.startswith("payee") for key in entry["treasury"])
-    assert "<td>payee</td>" in browsed
-    assert "<td>forwarder</td>" in browsed
 
 
 async def test_treasury_unwraps_the_payees_weth(chain: LocalChain, served: Served) -> None:

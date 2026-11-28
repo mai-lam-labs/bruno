@@ -49,9 +49,26 @@ export interface Eip712Domain {
   readonly version: string;
 }
 
-/** A token accepted in payment; one with `eip3009` over x402 too. */
+/** A token's decimals and symbol: how its amounts are written, and what it's called. */
+export interface Denomination {
+  readonly decimals: number;
+  readonly symbol: string;
+}
+
+/** ETH's, which a configuration doesn't state. */
+export const ETH: Denomination = { decimals: 18, symbol: "ETH" };
+/** A symbol: no space, and none of what separates the parts of a facilitator URL's terms. */
+export const SYMBOL = /^[^\s,:@/=]{1,32}$/;
+/** The most decimals an amount in a uint256 has room for. */
+const MOST_DECIMALS = 77;
+
+/** A token accepted in payment; one with `eip3009` over x402 too. Its `denomination` is as it
+ * states it (`symbol`, `decimals`), which the relay doesn't ask the chain for (it checks the
+ * decimals against the token's own when it measures the chain); ETH's is fixed, and it states
+ * neither. */
 export interface TokenConfig {
   readonly address: Address;
+  readonly denomination: Denomination;
   readonly price: readonly Hop[];
   readonly marginMultiplier: Fraction;
   readonly eip3009: Eip712Domain | null;
@@ -137,6 +154,13 @@ export function chainConfig(raw: unknown): ChainConfig {
   const weth = address(c.weth, "weth");
   const tokens = array(c.tokens, "tokens").map((t, i) => token(t, `tokens[${i}]`, weth));
   const fee = c.min_fee === undefined || c.min_fee === null ? null : minFee(c.min_fee, "min_fee");
+  const symbols = tokens.map((t) => t.denomination.symbol.toLowerCase());
+  for (const [i, symbol] of symbols.entries()) {
+    if (symbols.indexOf(symbol) < i) {
+      const named = tokens[i]?.denomination.symbol;
+      throw invalid(`tokens[${i}].symbol`, `${named} names another of the chain's tokens`);
+    }
+  }
   if (fee !== null && !tokens.some((t) => t.address === fee.token)) {
     throw invalid("min_fee.token", `${fee.token} isn't one of the chain's tokens`);
   }
@@ -209,10 +233,46 @@ function token(raw: unknown, at: string, weth: Address): TokenConfig {
   }
   return {
     address: tokenAddress,
+    denomination: denomination(t, tokenAddress, at),
     price,
     marginMultiplier: multiplier(t.margin_multiplier ?? "1", `${at}.margin_multiplier`, at),
     eip3009: eip3009(t.eip3009, tokenAddress, at),
   };
+}
+
+/** Each token's decimals and symbol as a chain's entry `raw` states them, and nothing else of
+ * it read: what a facilitator URL's terms are read against, where no relay is open. */
+export function statedDenominations(raw: unknown): Map<Address, Denomination> {
+  const tokens = array(object(raw, "chain").tokens, "tokens");
+  return new Map(tokens.map((each, i) => {
+    const at = `tokens[${i}]`;
+    const t = object(each, at);
+    const token = address(t.address, `${at}.address`);
+    return [token, denomination(t, token, at)];
+  }));
+}
+
+/** A token's decimals and symbol as `t` states them, `at` the token: ETH states neither. */
+function denomination(t: Record<string, unknown>, token: Address, at: string): Denomination {
+  const stated = (key: string) => t[key] !== undefined && t[key] !== null;
+  if (token === NATIVE_ASSET) {
+    if (stated("symbol") || stated("decimals")) {
+      throw invalid(at, "ETH's symbol and decimals are fixed: it states neither");
+    }
+    return ETH;
+  }
+  if (!stated("symbol") || !stated("decimals")) {
+    throw invalid(at, `${token} states its symbol and its decimals`);
+  }
+  const symbol = string(t.symbol, `${at}.symbol`);
+  if (!SYMBOL.test(symbol) || symbol.toLowerCase().startsWith("0x")) {
+    throw invalid(`${at}.symbol`, `${JSON.stringify(symbol)} isn't a symbol`);
+  }
+  const decimals = integer(t.decimals, `${at}.decimals`, 0);
+  if (decimals > MOST_DECIMALS) {
+    throw invalid(`${at}.decimals`, `decimals are 0 to ${MOST_DECIMALS}, not ${decimals}`);
+  }
+  return { decimals, symbol };
 }
 
 /** A token's EIP-3009 domain, `at` the token: ETH has none. */

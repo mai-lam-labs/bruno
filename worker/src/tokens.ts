@@ -11,7 +11,6 @@ import { type GasSchedule, intrinsic } from "./forks.ts";
 import type { Erc20 } from "./runner.ts";
 
 const DECIMALS = selector("decimals()");
-const SYMBOL = selector("symbol()");
 const ALLOWANCE = selector("allowance(address,address)");
 
 function balanceOf(holder: Address): Uint8Array {
@@ -51,22 +50,4 @@ export function allowanceCall(
 /** `token`'s decimals(). */
 export function decimalsCall(token: Address): Call {
   return ethCall(token, DECIMALS);
-}
-
-/** `token`'s symbol(). */
-export function symbolCall(token: Address): Call {
-  return ethCall(token, SYMBOL);
-}
-
-/** A symbol() answer as text: an ABI string, or, as some older tokens answer (MKR's), bytes32
- * padded with zeros; undecodable bytes replaced. */
-export function symbolOf(answer: Uint8Array): string {
-  const decoder = new TextDecoder();
-  if (answer.length === 32) {
-    let end = answer.length;
-    while (end > 0 && answer[end - 1] === 0) end--;
-    return decoder.decode(answer.slice(0, end));
-  }
-  const length = Number(BigInt(hex(answer.slice(32, 64))));
-  return decoder.decode(answer.slice(64, 64 + length));
 }

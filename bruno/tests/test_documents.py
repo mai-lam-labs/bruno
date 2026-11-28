@@ -85,7 +85,8 @@ async def test_openrpc_document(chain: LocalChain, served: Served) -> None:
         "eth_chainId",
     }
     send.validate(body)
-    assert not send.is_valid({**body, "gas": "0x01"})
+    padded = {**call, "gas": "0x01"}
+    assert not send.is_valid({**body, "calls": [padded]})
 
 
 async def test_the_documents_examples_work(served: Served) -> None:
@@ -118,9 +119,9 @@ async def test_the_documents_examples_work(served: Served) -> None:
         "eth_chainId",
     }
     assert all("result" in a for a in answers.values()), answers
-    assert set(example) == {"call", "tokens"}
+    assert set(example) == {"calls", "tokens"}
     assert rest.status_code == 200, rest.text
-    assert int(rest.json()["gas"], 16) == 0
+    assert int(rest.json()["calls"][0]["gas"], 16) == 0
     assert rest.json()["quotes"][0]["token"] == NATIVE_ASSET
     assert int(rest.json()["quotes"][0]["amount"], 16) > 0
     # the sponsorship's: its one transaction filled in to sign, and the payment after it
@@ -169,8 +170,9 @@ async def test_the_root_lists_the_chains_and_documents(served: Served) -> None:
             "x402Tokens": [USDC.address],
         }
     ]
-    assert "<h2>Accounts</h2>" in browsed.text
-    assert f"<code>{TEST_FLOAT.address[:6]}…{TEST_FLOAT.address[-4:]}</code>" in browsed.text
+    # the accounts aren't in the page: its script reads them from the root's JSON when asked
+    assert '<details id="status">' in browsed.text
+    assert TEST_FLOAT.address[:6] not in browsed.text
     assert root.json()["openrpc"] == f"{at}/openrpc.json"
     assert root.json()["openapi"] == f"{at}/openapi.json"
     assert root.json()["documentation"] == "https://docs.mailam.app/bruno/"

@@ -23,20 +23,26 @@
       ],
       "tokens": [
         { "address": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" },
-        { "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" },
+        { "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "symbol": "WETH", "decimals": 18 },
         {
           "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "symbol": "USDC",
+          "decimals": 6,
           "price": [{ "kind": "uniswap-v3", "pool": "0x8ad599c3A0ff1De082011EFDDc58f1908eb6e6D8" }],
           "margin_multiplier": "1.003",
           "eip3009": { "name": "USD Coin", "version": "2" }
         },
         {
           "address": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+          "symbol": "USDT",
+          "decimals": 6,
           "price": [{ "kind": "uniswap-v3", "pool": "0x4e68Ccd3E89f51C3074ca5072bbAC773960dFa36" }],
           "margin_multiplier": "1.003"
         },
         {
           "address": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+          "symbol": "DAI",
+          "decimals": 18,
           "price": [{ "kind": "uniswap-v3", "pool": "0xC2e9F25Be6257c210d7Adf0D4Cd6E3E881ba25f8" }],
           "margin_multiplier": "1.003"
         }
@@ -65,9 +71,11 @@
       "bundlers": [{ "url": "https://builder-sepolia.nflaig.dev/rpc", "mode": "standalone" }],
       "tokens": [
         { "address": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" },
-        { "address": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14" },
+        { "address": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", "symbol": "WETH", "decimals": 18 },
         {
           "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+          "symbol": "USDC",
+          "decimals": 6,
           "price": [{ "kind": "uniswap-v3", "pool": "0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50" }],
           "margin_multiplier": "1.003",
           "eip3009": { "name": "USDC", "version": "2" }
